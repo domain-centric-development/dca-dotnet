@@ -51,6 +51,7 @@ public sealed class HexagonalRules : IDcaRuleSet
             OutputPortImplementationsResideInOutgoingAdapters(),
             ClaimsOnlyAuthorizationIsDeclaredOnTheRoute(),
             OutgoingAdaptersDoNotChangeAggregates(),
+            OutputPortsServeOneGroupOfCallers(),
         }.AsReadOnly();
     }
 
@@ -1018,4 +1019,130 @@ public sealed class HexagonalRules : IDcaRuleSet
 
     private static bool IsRole(DcaArchitecture arch, IType type, string role) =>
         arch.Layout.Markers.Is(role, type) || arch.Layout.Markers.Is(role, arch.RuntimeType(type));
+
+    /// <summary>
+    /// DCA-HEX-022 (experimental). An output port serves one purpose: its methods, linked by the use cases that call
+    /// them, form one connected group. Two groups no use case links are callers that never share a method - the port
+    /// is two ports. Read from the IL of each use case, its async state machines and closures included; a method no
+    /// use case calls is not guessed into a group.
+    /// </summary>
+    public IDcaRule OutputPortsServeOneGroupOfCallers() =>
+        DcaRule.Check(
+            "DCA-HEX-022",
+            "Output ports whose methods split into groups of disjoint callers are two ports",
+            "An output port is one conversation the application holds with the outside - one aggregate's persistence"
+                + " or one external capability. When its methods fall into groups that no use case calls together, the"
+                + " callers never share a method: each group changes for its own callers, every adapter implements both,"
+                + " and every caller depends on methods it does not use. The size of the port is not the signal; the"
+                + " callers are",
+            arch =>
+            {
+                var markers = arch.Layout.Markers;
+                bool Port(Type? t) => t is { IsInterface: true } && markers.Is(nameof(DcaMarkers.OutputPort), t);
+                var calls = new SortedDictionary<string, SortedDictionary<string, SortedSet<string>>>(StringComparer.Ordinal);
+                foreach (var useCase in arch.RuntimeTypes()
+                    .Where(t => !t.IsNested && !t.IsInterface && markers.Is(nameof(DcaMarkers.UseCase), t)))
+                {
+                    var held = HeldTypes(useCase).Where(Port).ToList();
+                    foreach (var unit in new IntraClassCalls(useCase).Units)
+                    {
+                        foreach (var target in IntraClassCalls.IlCalls(unit))
+                        {
+                            if (!Port(target.DeclaringType))
+                            {
+                                continue;
+                            }
+
+                            var declaring = target.DeclaringType!;
+                            var through = held.Where(declaring.IsAssignableFrom).Distinct().ToList();
+                            var port = through.Count == 1 ? through[0] : declaring;
+                            var method = $"{target.Name}({string.Join(", ", target.GetParameters().Select(p => SimpleName(p.ParameterType)))})";
+                            var callers = calls.TryGetValue(PortName(port), out var c)
+                                ? c
+                                : calls[PortName(port)] = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+                            var methods = callers.TryGetValue(useCase.Name, out var m)
+                                ? m
+                                : callers[useCase.Name] = new SortedSet<string>(StringComparer.Ordinal);
+                            methods.Add(method);
+                        }
+                    }
+                }
+
+                var violations = new List<string>();
+                foreach (var (port, callers) in calls)
+                {
+                    var groups = CallerGroups(callers);
+                    if (groups.Count > 1)
+                    {
+                        violations.Add($"{port} has {groups.Count} method groups no use case calls together: {string.Join("; ", groups)}");
+                    }
+                }
+
+                DcaRule.Fail(
+                    "Output ports whose methods split into groups of disjoint callers are two ports",
+                    violations,
+                    "split the port along the groups, one port per group, each named for its purpose");
+            })
+        .Experimental()
+        .Selecting(
+            "Every interface in the loaded assemblies assignable to the output-port role - repositories, stores, event"
+                + " publishers and every other output port alike - with the calls made on it from the IL of non-nested,"
+                + " non-interface types assignable to the use-case role, their async state machines and closures"
+                + " included. A call is counted on the output port the use case holds in a field when exactly one held"
+                + " port declares or inherits the called method, else on the interface that declares it. Calls from"
+                + " adapters, from tests and from helpers are not selected.")
+        .Checking(
+            "The methods of each port, linked when one use case calls both, form at most one connected group. A port"
+                + " with one calling use case passes; a method no use case calls is in no group; a port only adapters or"
+                + " tests call selects nothing. Whether the one group is one purpose, and whether the port mirrors one"
+                + " implementation, is not checked - that is for the review.");
+
+    /// <summary>The types of the instance fields a type and its base classes declare - the ports it holds.</summary>
+    private static IEnumerable<Type> HeldTypes(Type type)
+    {
+        for (var t = type; t is not null && t != typeof(object); t = t.BaseType)
+        {
+            foreach (var field in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                yield return field.FieldType;
+            }
+        }
+    }
+
+    private static string SimpleName(Type type) => type.Name.Split('`')[0];
+
+    private static string PortName(Type port) => $"{port.Namespace}.{SimpleName(port)}";
+
+    /// <summary>
+    /// The connected groups of the methods the callers use - two methods are linked when one caller calls both - each
+    /// worded with its methods and its callers, in a stable order.
+    /// </summary>
+    internal static List<string> CallerGroups(IReadOnlyDictionary<string, SortedSet<string>> callers)
+    {
+        var parent = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Find(string m) => parent[m] == m ? m : Find(parent[m]);
+        foreach (var methods in callers.Values)
+        {
+            foreach (var m in methods)
+            {
+                parent.TryAdd(m, m);
+            }
+        }
+
+        foreach (var methods in callers.Values)
+        {
+            var first = methods.First();
+            foreach (var m in methods)
+            {
+                parent[Find(m)] = Find(first);
+            }
+        }
+
+        var methodsOf = parent.Keys.GroupBy(Find).ToDictionary(g => g.Key, g => g.OrderBy(x => x, StringComparer.Ordinal).ToList());
+        var callersOf = callers.GroupBy(c => Find(c.Value.First())).ToDictionary(g => g.Key, g => g.Select(c => c.Key).OrderBy(x => x, StringComparer.Ordinal).ToList());
+        return methodsOf
+            .Select(g => $"{{{string.Join(", ", g.Value)}}} called by {string.Join(", ", callersOf[g.Key])}")
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+    }
 }

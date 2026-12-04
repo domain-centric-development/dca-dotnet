@@ -18,10 +18,11 @@ public sealed class HexagonalRulesTests
         ["DCA-HEX-018"] = "negative fixture in ControllerPlace - AControllerOutsideTheIncomingAdaptersIsReported",
         ["DCA-HEX-019"] = "negative fixture in PortPlace - AnOutputPortImplementedOutsideTheOutgoingAdaptersIsReported",
         ["DCA-HEX-020"] = "informational diagnostic, never fails - a role read in the adapter's code is observed in Authorization.Bad",
+        ["DCA-HEX-022"] = "negative fixture in GodPort - AnOutputPortWithDisjointCallerGroupsIsReported",
 
     };
 
-    private static readonly string[] ExpectedIds = { "DCA-HEX-001", "DCA-HEX-002", "DCA-HEX-003", "DCA-HEX-004", "DCA-HEX-005", "DCA-HEX-006", "DCA-HEX-007", "DCA-HEX-008", "DCA-HEX-009", "DCA-HEX-010", "DCA-HEX-011", "DCA-HEX-012", "DCA-HEX-013", "DCA-HEX-014", "DCA-HEX-016", "DCA-HEX-017", "DCA-HEX-018", "DCA-HEX-019", "DCA-HEX-020", "DCA-HEX-021" };
+    private static readonly string[] ExpectedIds = { "DCA-HEX-001", "DCA-HEX-002", "DCA-HEX-003", "DCA-HEX-004", "DCA-HEX-005", "DCA-HEX-006", "DCA-HEX-007", "DCA-HEX-008", "DCA-HEX-009", "DCA-HEX-010", "DCA-HEX-011", "DCA-HEX-012", "DCA-HEX-013", "DCA-HEX-014", "DCA-HEX-016", "DCA-HEX-017", "DCA-HEX-018", "DCA-HEX-019", "DCA-HEX-020", "DCA-HEX-021", "DCA-HEX-022" };
 
     private static DcaArchitecture Arch(string ns) =>
         DcaArchitecture.Load(DcaLayout.ForRootNamespace(ns), typeof(HexagonalRulesTests).Assembly);
@@ -130,6 +131,34 @@ public sealed class HexagonalRulesTests
         Assert.Contains("Application.Shared.LedgerController is a controller outside the incoming adapters", message);
         Assert.Contains("Infrastructure.LedgerResource is a controller outside the incoming adapters", message);
     }
+
+    private static void CheckGodPort(string ns)
+    {
+        var layout = DcaLayout.ForRootNamespace(ns);
+        new HexagonalRules(layout).Rules.Single(r => r.Id == "DCA-HEX-022")
+            .Check(DcaArchitecture.Load(layout, typeof(HexagonalRulesTests).Assembly));
+    }
+
+    /// <summary>
+    /// DCA-HEX-022: the port two groups of use cases call without sharing a method is reported, with its groups and
+    /// their callers; the method no use case calls is in no group.
+    /// </summary>
+    [Fact]
+    public void AnOutputPortWithDisjointCallerGroupsIsReported()
+    {
+        var message = Assert.Throws<DcaRuleViolationException>(
+            () => CheckGodPort("DomainCentric.ArchRules.Tests.Fixtures.GodPort.Bad")).Message;
+
+        Assert.Contains("ILoanStore has 2 method groups", message, System.StringComparison.Ordinal);
+        Assert.Contains("{Find(String), Save(String)} called by OpenLoanUseCase, ReturnLoanUseCase", message, System.StringComparison.Ordinal);
+        Assert.Contains("{NotifyMember(String, String)} called by RemindMemberUseCase", message, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("Purge", message, System.StringComparison.Ordinal);
+    }
+
+    /// <summary>One group linked by a shared method, a single calling use case, an uncalled method and a port only an adapter calls pass.</summary>
+    [Fact]
+    public void OneGroupASingleCallerAnUncalledMethodAndAnAdapterOnlyPortPass() =>
+        CheckGodPort("DomainCentric.ArchRules.Tests.Fixtures.GodPort.Good");
 
     private static void CheckPortPlace(string ns)
     {

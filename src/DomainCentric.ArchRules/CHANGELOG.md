@@ -6,6 +6,13 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+**`DCA-HEX-022` — an output port whose callers split into disjoint method groups is two ports, experimental.** Same
+id and title as `dca-archunit`. The methods of each output-port interface, linked when one use case calls both (read
+from the use case's IL, async state machines and closures included), form at most one connected group; the violation
+names the groups and their callers. A port with one calling use case, a method no use case calls and a port only
+adapters or tests call pass. A call is counted on the port the use case holds in a field when exactly one held port
+declares or inherits the method.
+
 **`DCA-TAC-028`…`DCA-TAC-031` — the domain model cut along aggregate boundaries, experimental.** Same ids and titles
 as `dca-archunit`. The sub-namespace directly below a context's model namespace is an aggregate namespace when it holds
 a concrete aggregate root, else a concept module. `TAC-028`: no root directly in the model namespace, no two roots in
