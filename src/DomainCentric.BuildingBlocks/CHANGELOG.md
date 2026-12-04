@@ -4,6 +4,16 @@ All notable changes to this package. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+
+- Specification combinators: the extension methods `Specifications.And`, `Or`, `Not` and the factories
+  `Specifications.AllOf`, `AnyOf` build the records `AndSpecification<T>`, `OrSpecification<T>`,
+  `NotSpecification<T>`, `AllOfSpecification<T>` and `AnyOfSpecification<T>`, all implementing
+  `ICompositeSpecification<T>`. The combinators are inspectable data holding their operands, so an outgoing adapter
+  walks the tree with pattern matching and translates it into a query — the composites generically, each leaf type by
+  a mapping it owns. There is no lambda-based factory: a leaf is a domain type whose state is values. A project no
+  longer writes its own combinators in a shared kernel. Decided on 2026-12-04.
+
 ### Changed — documentation
 
 - `IDomainGateway` names its callers: a domain service, the application (a use case), or a model method that

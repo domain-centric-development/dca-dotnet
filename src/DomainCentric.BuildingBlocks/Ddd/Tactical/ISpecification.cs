@@ -27,12 +27,19 @@ namespace DomainCentric.BuildingBlocks.Ddd.Tactical;
 /// public sealed class ProductAvailabilitySpecification : ISpecification&lt;Product&gt;
 /// {
 ///     public bool IsSatisfiedBy(Product candidate) => candidate.IsAvailable;
-///
-///     public ISpecification&lt;Product&gt; And(ISpecification&lt;Product&gt; other) =>
-///         new AndSpecification&lt;Product&gt;(this, other);
 /// }
+///
+/// ISpecification&lt;Product&gt; sellable =
+///     new ProductAvailabilitySpecification().And(new PricedSpecification().Not());
 /// </code>
 /// </example>
+/// <para><b>Combinators:</b> <see cref="Specifications"/> — <c>And</c>, <c>Or</c>, <c>Not</c>, <c>AllOf</c>,
+/// <c>AnyOf</c> — build the <see cref="ICompositeSpecification{T}"/> records. They are generic, carry no domain
+/// meaning and are inspectable data, so a domain model never declares its own.</para>
+/// <para><b>Translation:</b> a specification exists so an outgoing adapter can translate it into a query. The adapter
+/// walks the tree — the composites generically, each leaf type by a mapping it owns — and refuses a leaf it cannot
+/// translate. A leaf is therefore a domain type whose state is values (value objects, ids), never a lambda: a lambda
+/// cannot reach the database. The building blocks offer no lambda-based factory.</para>
 /// <para><b>References:</b></para>
 /// <list type="bullet">
 ///   <item><description>Eric Evans' Domain-Driven Design (2003), Chapter 9: "Specification"</description></item>
