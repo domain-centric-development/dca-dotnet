@@ -29,7 +29,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.SharedKernel
     }
 }
 
-namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Domain.Model
+namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Domain.Model.Order
 {
     public readonly record struct OrderId(Guid Value) : IId;
 
@@ -60,7 +60,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Domain.Mo
 
 namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Application.Shared
 {
-    using Domain.Model;
+    using Domain.Model.Order;
 
     public interface IOrderRepository : IRepository<Order, OrderId>
     {
@@ -69,7 +69,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Applicati
 
 namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Application.Ordering.PlaceOrder
 {
-    using Domain.Model;
+    using Domain.Model.Order;
     using Shared;
 
     public interface IPlaceOrderInputPort : IUseCase<PlaceOrderCommand, PlaceOrderResult>
@@ -143,7 +143,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Adapter.I
 namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Adapter.Outgoing.Persistence
 {
     using Application.Shared;
-    using Domain.Model;
+    using Domain.Model.Order;
 
     public sealed class InMemoryOrderRepository : IOrderRepository
     {
@@ -169,7 +169,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Adapter.O
 namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Adapter.Outgoing.Fraud
 {
     using Application.Ordering.PlaceOrder;
-    using Domain.Model;
+    using Domain.Model.Order;
 
     public sealed class AlwaysClearsFraudCheck : IFraudCheckPort
     {

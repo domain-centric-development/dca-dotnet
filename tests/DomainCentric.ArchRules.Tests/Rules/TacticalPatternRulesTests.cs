@@ -17,12 +17,16 @@ public sealed class TacticalPatternRulesTests
         ["DCA-TAC-025"] = "negative fixture in Primitives - BarePrimitivesInTheDomainAreReported",
         ["DCA-TAC-026"] = "negative fixture in Ownership - AnOwnedAggregateWithoutAScopedLookupIsReported",
         ["DCA-TAC-027"] = "negative fixture in Gateways - AModelTypeThatHoldsOrObtainsADomainGatewayIsReported",
+        ["DCA-TAC-028"] = "negative fixture in ModelCut - ARootWithoutAPackageOfItsOwnIsReported",
+        ["DCA-TAC-029"] = "negative fixture in ModelCut - AnEntityOutsideItsAggregatePackageIsReported",
+        ["DCA-TAC-030"] = "negative fixture in ModelCut - AnAggregatePackageUsingAnotherIsReported",
+        ["DCA-TAC-031"] = "negative fixture in ModelCut - TheModelPackageReachingDownIsReported",
     };
 
     /// <summary>Experimental and stricter than the shared good fixture; its positive fixture is Primitives.Good.</summary>
-    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026" };
+    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026", "DCA-TAC-028", "DCA-TAC-029", "DCA-TAC-030", "DCA-TAC-031" };
 
-    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").ToArray();
+    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").Append("DCA-TAC-028").Append("DCA-TAC-029").Append("DCA-TAC-030").Append("DCA-TAC-031").ToArray();
 
     public static IEnumerable<object[]> RuleIds() =>
         ExpectedIds.Where(id => !NotOnTheSharedGoodFixture.Contains(id)).Select(id => new object[] { id });
@@ -235,4 +239,61 @@ public sealed class TacticalPatternRulesTests
     /// </summary>
     [Fact]
     public void AGatewayReceivedAsAParameterPasses() => Rule(GatewaysGood, "DCA-TAC-027").Check(Arch(GatewaysGood));
+
+    private const string ModelCutGood = "DomainCentric.ArchRules.Tests.Fixtures.ModelCut.Good";
+    private const string ModelCutBad = "DomainCentric.ArchRules.Tests.Fixtures.ModelCut.Bad";
+
+    /// <summary>A model cut into one namespace per aggregate, a shared identity above them and a concept module.</summary>
+    [Theory]
+    [InlineData("DCA-TAC-028")]
+    [InlineData("DCA-TAC-029")]
+    [InlineData("DCA-TAC-030")]
+    [InlineData("DCA-TAC-031")]
+    public void AModelCutAlongAggregatesPasses(string id) => Rule(ModelCutGood, id).Check(Arch(ModelCutGood));
+
+    private static string ModelCutMessage(string id) =>
+        Assert.Throws<DcaRuleViolationException>(() => Rule(ModelCutBad, id).Check(Arch(ModelCutBad))).Message;
+
+    /// <summary>DCA-TAC-028: a root loose in the model namespace, two roots in one aggregate namespace.</summary>
+    [Fact]
+    public void ARootWithoutAPackageOfItsOwnIsReported()
+    {
+        var message = ModelCutMessage("DCA-TAC-028");
+        Assert.Contains("Model.Fine sits directly in the model package", message);
+        Assert.Contains("holds several aggregate roots", message);
+        Assert.Contains("Loan.Loan, ", message);
+        Assert.Contains("Loan.Reservation", message);
+        Assert.DoesNotContain("Member.Member", message);
+    }
+
+    /// <summary>DCA-TAC-029: an entity outside its root's namespace, one held by two aggregates, one held by none.</summary>
+    [Fact]
+    public void AnEntityOutsideItsAggregatePackageIsReported()
+    {
+        var message = ModelCutMessage("DCA-TAC-029");
+        Assert.Contains("Member.Renewal is held by the aggregate root in", message);
+        Assert.Contains("Loan.Penalty is held by the aggregates of several", message);
+        Assert.Contains("Period.Strike is held by no aggregate root", message);
+    }
+
+    /// <summary>DCA-TAC-030: aggregates that use each other's identity, entity and value.</summary>
+    [Fact]
+    public void AnAggregatePackageUsingAnotherIsReported()
+    {
+        var message = ModelCutMessage("DCA-TAC-030");
+        Assert.Contains("Member.Member in", message);
+        Assert.Contains("uses " + ModelCutBad + ".Lending.Domain.Model.Loan.LoanId", message);
+        Assert.Contains("Loan.Loan in", message);
+        Assert.Contains("Member.Renewal of the aggregate package", message);
+        Assert.DoesNotContain("Period.", message);
+    }
+
+    /// <summary>DCA-TAC-031: a shared value that reaches down into an aggregate namespace.</summary>
+    [Fact]
+    public void TheModelPackageReachingDownIsReported()
+    {
+        var message = ModelCutMessage("DCA-TAC-031");
+        Assert.Contains("Model.Shelf uses", message);
+        Assert.Contains("Member.MemberStatus of the sub-package", message);
+    }
 }

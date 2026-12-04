@@ -69,6 +69,10 @@ public sealed class TacticalPatternRules : IDcaRuleSet
             DomainHoldsNoBarePrimitives(),
             OwnedAggregatesAreLoadedThroughTheirOwner(),
             ModelTypesReceiveADomainGatewayOnlyAsAParameter(),
+            AggregateRootsLiveInAPackageOfTheirOwn(),
+            EntitiesLiveInThePackageOfTheirAggregate(),
+            AggregatePackagesDoNotUseEachOther(),
+            ModelPackageDependsOnNoSubPackage(),
         }.AsReadOnly();
     }
 
@@ -1352,6 +1356,244 @@ public sealed class TacticalPatternRules : IDcaRuleSet
                 + " keeps it in a field or property is reported for the member. Inherited members are reported on the"
                 + " type that declares them. A domain service and the application may use the gateway freely. An"
                 + " empty selection passes.");
+
+    // ---------------------------------------------------------------------------------------------
+    // The cut of the domain model along aggregate boundaries
+    // ---------------------------------------------------------------------------------------------
+
+    private static bool IsCutAggregateRoot(DcaArchitecture arch, IType type) =>
+        type is not Interface && !type.IsCompilerGenerated && !type.IsGenericParameter
+        && type is not Class { IsAbstract: true }
+        && IsRole(arch, type, nameof(DcaMarkers.AggregateRoot));
+
+    private static ModelPackages CutOf(DcaArchitecture arch) => new(arch, t => IsCutAggregateRoot(arch, t));
+
+    /// <summary>DCA-TAC-028 (experimental). Every aggregate root lives in a namespace of its own below the model namespace.</summary>
+    public static IDcaRule AggregateRootsLiveInAPackageOfTheirOwn() =>
+        DcaRule.Check(
+            "DCA-TAC-028",
+            "Every aggregate root lives in a package of its own below the model package",
+            "The model package is cut along the consistency boundaries: one sub-package per aggregate holds its root,"
+            + " its entities, the values only it uses and its domain exceptions. A reader finds an aggregate by its"
+            + " package, and what belongs to two aggregates shows itself by sitting above them. Two roots in one"
+            + " package, or a root loose in the model package, blur the boundary the transaction keeps",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                var violations = new List<string>();
+                var rootsByPackage = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (var root in arch.Types.Where(t => IsCutAggregateRoot(arch, t)))
+                {
+                    if (cut.InModelPackageItself(root))
+                    {
+                        violations.Add($"{root.FullName} sits directly in the model package {root.Namespace?.FullName}");
+                    }
+                    else if (cut.SubPackage(root) is { } sub)
+                    {
+                        if (!rootsByPackage.TryGetValue(sub, out var roots))
+                        {
+                            rootsByPackage[sub] = roots = new List<string>();
+                        }
+
+                        roots.Add(root.FullName);
+                    }
+                }
+
+                foreach (var (package, roots) in rootsByPackage.Where(e => e.Value.Count > 1))
+                {
+                    violations.Add($"the aggregate package {package} holds several aggregate roots: "
+                        + string.Join(", ", roots.OrderBy(r => r, StringComparer.Ordinal)));
+                }
+
+                DcaRule.Fail(
+                    "Every aggregate root must live in a package of its own below the model package.",
+                    violations.OrderBy(v => v, StringComparer.Ordinal).ToList(),
+                    "move each aggregate root with its entities, the values only it uses and its domain exceptions into a"
+                    + " package of its own below the model package, named after the aggregate");
+            })
+            .Experimental()
+            .Selecting(
+                "Concrete types assignable to the aggregate-root role that the layout places in a domain model - the"
+                + " configured model segment of a domain layer, at any depth. A root outside the domain model is not"
+                + " selected.")
+            .Checking(
+                "No selected root sits directly in its model package, and no two roots share the sub-package directly"
+                + " below the model package - their aggregate package. A root deeper inside its aggregate package"
+                + " belongs to that package. Roots of different contexts never share a model package. An empty"
+                + " selection passes.");
+
+    /// <summary>DCA-TAC-029 (experimental). An entity lives in the namespace of the aggregate root that holds it.</summary>
+    public static IDcaRule EntitiesLiveInThePackageOfTheirAggregate() =>
+        DcaRule.Check(
+            "DCA-TAC-029",
+            "An entity lives in the package of its aggregate root",
+            "An entity has no life outside its aggregate: the root guards its invariants and the repository loads and"
+            + " saves it with the root. Its place in the code says the same - the aggregate package of the root that"
+            + " holds it. An entity elsewhere reads as shared, and an entity two aggregates hold is one aggregate too"
+            + " many",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                var holders = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+                foreach (var root in arch.Types.Where(t => IsCutAggregateRoot(arch, t)))
+                {
+                    if (cut.SubPackage(root) is not { } rootPackage)
+                    {
+                        continue;
+                    }
+
+                    var open = new Stack<IType>(new[] { root });
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    while (open.Count > 0)
+                    {
+                        var holder = open.Pop();
+                        if (!seen.Add(holder.FullName))
+                        {
+                            continue;
+                        }
+
+                        foreach (var member in InstanceDataMembers(arch, holder))
+                        {
+                            foreach (var involved in member.ElementTypes.Prepend(member.Type))
+                            {
+                                if (involved is not Interface && IsConcreteNonRootEntity(arch, involved))
+                                {
+                                    if (!holders.TryGetValue(involved.FullName, out var owners))
+                                    {
+                                        holders[involved.FullName] = owners = new SortedSet<string>(StringComparer.Ordinal);
+                                    }
+
+                                    owners.Add(rootPackage);
+                                    open.Push(involved);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                var violations = new List<string>();
+                foreach (var entity in NonRootEntities(arch).Where(e => cut.ModelPackage(e) is not null))
+                {
+                    var owners = holders.TryGetValue(entity.FullName, out var found) ? found : new SortedSet<string>();
+                    var own = cut.SubPackage(entity);
+                    if (owners.Count > 1)
+                    {
+                        violations.Add($"{entity.FullName} is held by the aggregates of several packages: {string.Join(", ", owners)}");
+                    }
+                    else if (owners.Count == 1)
+                    {
+                        if (own != owners.Min)
+                        {
+                            violations.Add($"{entity.FullName} is held by the aggregate root in {owners.Min} but sits in {entity.Namespace?.FullName}");
+                        }
+                    }
+                    else if (cut.AggregatePackage(entity) is null)
+                    {
+                        violations.Add($"{entity.FullName} is held by no aggregate root and sits in {entity.Namespace?.FullName}, which holds no aggregate root");
+                    }
+                }
+
+                DcaRule.Fail(
+                    "Every entity must live in the aggregate package of the root that holds it.",
+                    violations.OrderBy(v => v, StringComparer.Ordinal).ToList(),
+                    "move the entity into the package of the aggregate root that holds it; an entity two aggregates need"
+                    + " is a sign of a missing aggregate or of a value");
+            })
+            .Experimental()
+            .Selecting(
+                "Non-interface types assignable to the entity role but not to the aggregate-root role that the layout"
+                + " places in a domain model.")
+            .Checking(
+                "The owning root of an entity is the aggregate root whose instance state holds it - through a field's"
+                + " or property's type, arrays or generic arguments, directly or through other entities it holds. An"
+                + " entity held by roots of one aggregate package sits in that package or below it; an entity held by"
+                + " roots of two or more aggregate packages is reported; an entity no root holds sits in an aggregate"
+                + " package - a sub-package of the model package that holds an aggregate root. Roots that sit directly"
+                + " in the model package hold nothing for this rule. An empty selection passes.");
+
+    /// <summary>DCA-TAC-030 (experimental). A type in one aggregate namespace is not used by another aggregate namespace.</summary>
+    public static IDcaRule AggregatePackagesDoNotUseEachOther() =>
+        DcaRule.Check(
+            "DCA-TAC-030",
+            "A type in one aggregate package is not used by another aggregate package",
+            "What one aggregate owns, another does not touch: the other aggregate is referenced by an identity, and an"
+            + " identity or a value two aggregates need belongs to both - it lives in the model package above them,"
+            + " the lowest common package. Domain events, domain services, read models, the application and the"
+            + " adapters span aggregates and may use any of them",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                var violations = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var type in arch.Types.Where(t => !t.IsGenericParameter))
+                {
+                    if (cut.AggregatePackage(type) is not { } from)
+                    {
+                        continue;
+                    }
+
+                    foreach (var target in type.Dependencies.Select(d => d.Target).Distinct())
+                    {
+                        if (cut.AggregatePackage(target) is { } to && to != from)
+                        {
+                            violations.Add($"{type.FullName} in {from} uses {target.FullName} of the aggregate package {to}");
+                        }
+                    }
+                }
+
+                DcaRule.Fail(
+                    "An aggregate package must not use a type of another aggregate package; move a type two aggregates"
+                    + " need into the model package.",
+                    violations.ToList(),
+                    "move the type both aggregates need - an identity, a value - into the model package, and reference"
+                    + " the other aggregate by its identity only");
+            })
+            .Experimental()
+            .Selecting(
+                "Types in an aggregate package: a sub-package directly below the model package of a domain layer, at"
+                + " any depth, that holds a concrete type assignable to the aggregate-root role.")
+            .Checking(
+                "No selected type depends - by field, member signature, call, constructor, inheritance, attribute or"
+                + " any other dependency the assembly records - on a type of another aggregate package of the same"
+                + " model package. Dependencies on the model package itself, on concept modules (sub-packages without"
+                + " an aggregate root) and on everything outside the model package pass. An empty selection passes.");
+
+    /// <summary>DCA-TAC-031 (experimental). The model namespace itself depends on no sub-namespace of it.</summary>
+    public static IDcaRule ModelPackageDependsOnNoSubPackage() =>
+        DcaRule.Check(
+            "DCA-TAC-031",
+            "The model package itself depends on no aggregate or concept sub-package",
+            "The model package holds what several aggregates share; the sub-packages build on it. A shared type that"
+            + " reaches down into one aggregate or concept module is not shared - it belongs to that package - and the"
+            + " dependency runs in a circle through the model",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                var violations = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var type in arch.Types.Where(t => !t.IsGenericParameter && cut.InModelPackageItself(t)))
+                {
+                    var model = cut.ModelPackage(type)!;
+                    foreach (var target in type.Dependencies.Select(d => d.Target).Distinct())
+                    {
+                        if (cut.SubPackage(target) is { } sub && sub.StartsWith(model + ".", StringComparison.Ordinal))
+                        {
+                            violations.Add($"{type.FullName} uses {target.FullName} of the sub-package {sub}");
+                        }
+                    }
+                }
+
+                DcaRule.Fail(
+                    "The model package must not depend on its sub-packages; move the type into the sub-package it serves"
+                    + " or the shared type up into the model package.",
+                    violations.ToList(),
+                    "move the type into the sub-package it serves, or move the type it uses up into the model package");
+            })
+            .Experimental()
+            .Selecting(
+                "Types that sit directly in the model package of a domain layer - not in a sub-package of it.")
+            .Checking(
+                "No selected type depends - by any dependency the assembly records - on a type in a sub-package of its"
+                + " own model package, whether that sub-package holds an aggregate root or not. An empty selection"
+                + " passes.");
 
     /// <summary>The owner id type an aggregate binds on the generic interface that carries the owned role.</summary>
     private static Type? OwnerIdOf(DcaArchitecture arch, Type aggregate)

@@ -4,6 +4,16 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+**`DCA-TAC-028`…`DCA-TAC-031` — the domain model cut along aggregate boundaries, experimental.** Same ids and titles
+as `dca-archunit`. The sub-namespace directly below a context's model namespace is an aggregate namespace when it holds
+a concrete aggregate root, else a concept module. `TAC-028`: no root directly in the model namespace, no two roots in
+one aggregate namespace. `TAC-029`: an entity sits in the aggregate namespace of the root whose instance state holds
+it (directly or through held entities); one held by two aggregate namespaces is reported, one held by none sits in an
+aggregate namespace. `TAC-030`: no dependency from one aggregate namespace to another of the same model namespace.
+`TAC-031`: a type directly in the model namespace depends on no sub-namespace of it.
+
 ## [0.14.0] - 2026-11-26
 
 ### Added

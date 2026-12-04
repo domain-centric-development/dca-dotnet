@@ -687,6 +687,54 @@
       "freezable": false
     },
     {
+      "set": "tactical",
+      "id": "DCA-TAC-028",
+      "title": "Every aggregate root lives in a package of its own below the model package",
+      "rationale": "The model package is cut along the consistency boundaries: one sub-package per aggregate holds its root, its entities, the values only it uses and its domain exceptions. A reader finds an aggregate by its package, and what belongs to two aggregates shows itself by sitting above them. Two roots in one package, or a root loose in the model package, blur the boundary the transaction keeps",
+      "selects": "Concrete types assignable to the aggregate-root role that the layout places in a domain model - the configured model segment of a domain layer, at any depth. A root outside the domain model is not selected.",
+      "checks": "No selected root sits directly in its model package, and no two roots share the sub-package directly below the model package - their aggregate package. A root deeper inside its aggregate package belongs to that package. Roots of different contexts never share a model package. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": false
+    },
+    {
+      "set": "tactical",
+      "id": "DCA-TAC-029",
+      "title": "An entity lives in the package of its aggregate root",
+      "rationale": "An entity has no life outside its aggregate: the root guards its invariants and the repository loads and saves it with the root. Its place in the code says the same - the aggregate package of the root that holds it. An entity elsewhere reads as shared, and an entity two aggregates hold is one aggregate too many",
+      "selects": "Non-interface types assignable to the entity role but not to the aggregate-root role that the layout places in a domain model.",
+      "checks": "The owning root of an entity is the aggregate root whose instance state holds it - through a field's or property's type, arrays or generic arguments, directly or through other entities it holds. An entity held by roots of one aggregate package sits in that package or below it; an entity held by roots of two or more aggregate packages is reported; an entity no root holds sits in an aggregate package - a sub-package of the model package that holds an aggregate root. Roots that sit directly in the model package hold nothing for this rule. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": false
+    },
+    {
+      "set": "tactical",
+      "id": "DCA-TAC-030",
+      "title": "A type in one aggregate package is not used by another aggregate package",
+      "rationale": "What one aggregate owns, another does not touch: the other aggregate is referenced by an identity, and an identity or a value two aggregates need belongs to both - it lives in the model package above them, the lowest common package. Domain events, domain services, read models, the application and the adapters span aggregates and may use any of them",
+      "selects": "Types in an aggregate package: a sub-package directly below the model package of a domain layer, at any depth, that holds a concrete type assignable to the aggregate-root role.",
+      "checks": "No selected type depends - by field, member signature, call, constructor, inheritance, attribute or any other dependency the assembly records - on a type of another aggregate package of the same model package. Dependencies on the model package itself, on concept modules (sub-packages without an aggregate root) and on everything outside the model package pass. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": false
+    },
+    {
+      "set": "tactical",
+      "id": "DCA-TAC-031",
+      "title": "The model package itself depends on no aggregate or concept sub-package",
+      "rationale": "The model package holds what several aggregates share; the sub-packages build on it. A shared type that reaches down into one aggregate or concept module is not shared - it belongs to that package - and the dependency runs in a circle through the model",
+      "selects": "Types that sit directly in the model package of a domain layer - not in a sub-package of it.",
+      "checks": "No selected type depends - by any dependency the assembly records - on a type in a sub-package of its own model package, whether that sub-package holds an aggregate root or not. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": false
+    },
+    {
       "set": "strategic",
       "id": "DCA-STR-001",
       "title": "Diagnostic: Display discovered bounded contexts",
