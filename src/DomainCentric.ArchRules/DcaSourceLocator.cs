@@ -17,11 +17,14 @@ namespace DomainCentric.ArchRules;
 /// <remarks>
 /// A PDB records sequence points for method bodies, not declarations: a type maps to the document that holds
 /// most of its method bodies (compiler-generated nested types count for their outer type), a method to the
-/// first line of its body. A type without a method body, an assembly without a PDB, or a document path that
-/// does not exist on this machine (a path-mapped CI build) yields no location.
+/// first line of its body. A deterministic CI build maps its source roots to <c>/_/</c>, <c>/_1/</c>, …: such a
+/// document is found again below the nearest directory above the assembly that holds its relative path. A type
+/// without a method body, an assembly without a PDB, or a document found nowhere yields no location.
 /// </remarks>
 public sealed class DcaSourceLocator
 {
+    private static readonly Regex MappedRoot = new(@"^[/\\]_\d*[/\\](?<rest>.+)$", RegexOptions.Compiled);
+
     private static readonly Regex Candidate = new(@"[A-Za-z_][\w.`+]*(?:::[\w.`<>|]+)?", RegexOptions.Compiled);
 
     private readonly Dictionary<string, string> _typeFiles = new(StringComparer.Ordinal);
@@ -108,7 +111,7 @@ public sealed class DcaSourceLocator
             {
                 if (provider is not null)
                 {
-                    Index(pe.GetMetadataReader(), provider.GetMetadataReader());
+                    Index(pe.GetMetadataReader(), provider.GetMetadataReader(), assemblyPath);
                 }
             }
         }
@@ -118,7 +121,7 @@ public sealed class DcaSourceLocator
         }
     }
 
-    private void Index(MetadataReader metadata, MetadataReader pdb)
+    private void Index(MetadataReader metadata, MetadataReader pdb, string assemblyPath)
     {
         var votes = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         foreach (var typeHandle in metadata.TypeDefinitions)
@@ -138,8 +141,8 @@ public sealed class DcaSourceLocator
                     continue;
                 }
 
-                var file = pdb.GetString(pdb.GetDocument(first.Document).Name);
-                if (!File.Exists(file))
+                var file = OnThisMachine(pdb.GetString(pdb.GetDocument(first.Document).Name), assemblyPath);
+                if (file is null)
                 {
                     continue;
                 }
@@ -159,6 +162,37 @@ public sealed class DcaSourceLocator
         {
             _typeFiles.TryAdd(type, files.OrderByDescending(f => f.Value).ThenBy(f => f.Key, StringComparer.Ordinal).First().Key);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="document"/> as a file on this machine: as recorded, or — for a source root a deterministic
+    /// build mapped to <c>/_/</c> — its relative path below the nearest directory above <paramref name="assemblyPath"/>
+    /// that holds it; <c>null</c> when it is found nowhere.
+    /// </summary>
+    private static string? OnThisMachine(string document, string assemblyPath)
+    {
+        if (File.Exists(document))
+        {
+            return document;
+        }
+
+        var mapped = MappedRoot.Match(document);
+        if (!mapped.Success)
+        {
+            return null;
+        }
+
+        var relative = mapped.Groups["rest"].Value.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        for (var dir = Path.GetDirectoryName(Path.GetFullPath(assemblyPath)); dir is not null; dir = Path.GetDirectoryName(dir))
+        {
+            var candidate = Path.Combine(dir, relative);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The type a method body belongs to in the source: the outermost type that is not compiler-generated.</summary>
