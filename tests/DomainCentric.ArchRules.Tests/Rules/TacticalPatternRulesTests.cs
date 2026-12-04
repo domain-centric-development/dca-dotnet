@@ -24,12 +24,13 @@ public sealed class TacticalPatternRulesTests
         ["DCA-TAC-032"] = "negative fixture in ModelPlacement - AnEventAwayFromItsRaisingAggregateIsReported",
         ["DCA-TAC-033"] = "negative fixture in ModelPlacement - ASpecificationAwayFromItsAggregateIsReported",
         ["DCA-TAC-034"] = "negative fixture in ModelPlacement - AFactoryAwayFromItsAggregateIsReported",
+        ["DCA-TAC-035"] = "negative fixture in RootPorts - ARootCarriedBySeveralPortsIsReported",
     };
 
     /// <summary>Experimental and stricter than the shared good fixture; its positive fixture is Primitives.Good.</summary>
-    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026", "DCA-TAC-028", "DCA-TAC-029", "DCA-TAC-030", "DCA-TAC-031", "DCA-TAC-032", "DCA-TAC-033", "DCA-TAC-034" };
+    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026", "DCA-TAC-028", "DCA-TAC-029", "DCA-TAC-030", "DCA-TAC-031", "DCA-TAC-032", "DCA-TAC-033", "DCA-TAC-034", "DCA-TAC-035" };
 
-    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").Append("DCA-TAC-028").Append("DCA-TAC-029").Append("DCA-TAC-030").Append("DCA-TAC-031").Append("DCA-TAC-032").Append("DCA-TAC-033").Append("DCA-TAC-034").ToArray();
+    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").Append("DCA-TAC-028").Append("DCA-TAC-029").Append("DCA-TAC-030").Append("DCA-TAC-031").Append("DCA-TAC-032").Append("DCA-TAC-033").Append("DCA-TAC-034").Append("DCA-TAC-035").ToArray();
 
     public static IEnumerable<object[]> RuleIds() =>
         ExpectedIds.Where(id => !NotOnTheSharedGoodFixture.Contains(id)).Select(id => new object[] { id });
@@ -336,5 +337,22 @@ public sealed class TacticalPatternRulesTests
     {
         var message = ModelPlacementMessage("DCA-TAC-034");
         Assert.Contains("Model.MemberFactory is a factory of the aggregate in " + ModelPlacementBad + ".Lending.Domain.Model.Members", message);
+    }
+
+    private const string RootPortsGood = "DomainCentric.ArchRules.Tests.Fixtures.RootPorts.Good";
+    private const string RootPortsBad = "DomainCentric.ArchRules.Tests.Fixtures.RootPorts.Bad";
+
+    /// <summary>DCA-TAC-035: a repository, a gateway taking the root's id, a read-model store.</summary>
+    [Fact]
+    public void TheRepositoryAloneCarryingItsRootPasses() => Rule(RootPortsGood, "DCA-TAC-035").Check(Arch(RootPortsGood));
+
+    /// <summary>DCA-TAC-035: two repositories for one root; a repository and a store saving one root.</summary>
+    [Fact]
+    public void ARootCarriedBySeveralPortsIsReported()
+    {
+        var message = Assert.Throws<DcaRuleViolationException>(() => Rule(RootPortsBad, "DCA-TAC-035").Check(Arch(RootPortsBad))).Message;
+        Assert.Contains("Loans.Loan is taken or returned by 2 output ports: " + RootPortsBad + ".Lending.Application.Shared.ILoanArchive, " + RootPortsBad + ".Lending.Application.Shared.ILoanRepository", message);
+        Assert.Contains("Members.Member is taken or returned by 2 output ports:", message);
+        Assert.Contains("Shared.IMemberSnapshotStore", message);
     }
 }

@@ -6,6 +6,12 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+**`DCA-TAC-035` — an aggregate root is taken or returned whole by its repository only, experimental.** Same id and
+title as `dca-archunit`. Over every output-port interface (inherited methods with their type arguments, property
+getters), each concrete aggregate root that a parameter or return type names - unwrapped from `Task`, collections,
+nullables and arrays - appears in at most one port, and that one carries the repository role. Ids, values and read
+models pass in any port; the violation names the root and every port that carries it.
+
 **`DCA-HEX-022` — an output port that serves unrelated concepts is two ports, experimental.** Same id and title as
 `dca-archunit`. The methods of each output-port interface - inherited ones with their type arguments, property getters by
 their return type - are linked when their signatures share a domain type (unwrapped from `Task`, collections, results,

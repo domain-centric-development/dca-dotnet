@@ -76,6 +76,7 @@ public sealed class TacticalPatternRules : IDcaRuleSet
             DomainEventsLiveWithTheAggregateThatRaisesThem(),
             SpecificationsLiveWithTheAggregateTheyTest(),
             FactoriesLiveWithTheAggregateTheyBuild(),
+            AggregateRootsAreCarriedByTheirRepositoryOnly(),
         }.AsReadOnly();
     }
 
@@ -2081,6 +2082,76 @@ public sealed class TacticalPatternRules : IDcaRuleSet
 
     private static IEnumerable<Interface> RepositoryInterfaces(DcaArchitecture arch) =>
         arch.Interfaces.Where(i => i.Name != arch.Layout.RepositorySuffix && IsRole(arch, i, nameof(DcaMarkers.Repository)));
+
+    /// <summary>
+    /// DCA-TAC-035 (experimental). An aggregate root is taken or returned whole by exactly one output port - its
+    /// repository. Ids and values of the root may appear in any port.
+    /// </summary>
+    public static IDcaRule AggregateRootsAreCarriedByTheirRepositoryOnly() =>
+        DcaRule.Check(
+            "DCA-TAC-035",
+            "An aggregate root is taken or returned whole by its repository only",
+            "The repository is the one way an aggregate enters and leaves the store, so its invariants hold across one"
+            + " transaction boundary. A second port that takes or returns the root whole - another repository, a store,"
+            + " a gateway - is a second writer or reader of the same consistency boundary: the two drift apart and the"
+            + " aggregate is persisted twice. Other ports carry the root's id or the values they need",
+            arch =>
+            {
+                var markers = arch.Layout.Markers;
+                var portsOf = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+                var repositories = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var port in arch.RuntimeTypes()
+                    .Where(t => t.IsInterface && markers.Is(nameof(DcaMarkers.OutputPort), t)))
+                {
+                    var portName = $"{port.Namespace}.{port.Name.Split('`')[0]}";
+                    if (markers.Is(nameof(DcaMarkers.Repository), port))
+                    {
+                        repositories.Add(portName);
+                    }
+
+                    foreach (var root in HexagonalRules.InvolvedBySignature(port).Values.SelectMany(t => t)
+                        .Where(t => !t.IsInterface && !t.IsAbstract && !t.IsGenericParameter
+                            && markers.Is(nameof(DcaMarkers.AggregateRoot), t)))
+                    {
+                        var rootName = $"{root.Namespace}.{root.Name}";
+                        if (!portsOf.TryGetValue(rootName, out var ports))
+                        {
+                            portsOf[rootName] = ports = new SortedSet<string>(StringComparer.Ordinal);
+                        }
+
+                        ports.Add(portName);
+                    }
+                }
+
+                var violations = new List<string>();
+                foreach (var (root, ports) in portsOf)
+                {
+                    if (ports.Count > 1)
+                    {
+                        violations.Add($"{root} is taken or returned by {ports.Count} output ports: {string.Join(", ", ports)}");
+                    }
+                    else if (!repositories.Contains(ports.First()))
+                    {
+                        violations.Add($"{root} is taken or returned by {ports.First()}, which is no repository");
+                    }
+                }
+
+                DcaRule.Fail(
+                    "An aggregate root must be taken or returned whole by its repository only.",
+                    violations,
+                    "keep the root in its repository; give the other port the root's id or the values it needs");
+            })
+            .Experimental()
+            .Selecting(
+                "Every interface in the loaded assemblies assignable to the output-port role - repositories, stores,"
+                + " gateways and every other output port alike - with its methods, the methods of the interfaces it"
+                + " extends included with their type arguments; property getters count as methods.")
+            .Checking(
+                "For each concrete type assignable to the aggregate-root role, the output ports whose method parameter"
+                + " types or return types name it - the type itself, an array of it or a generic argument at any depth,"
+                + " so Task<T>, T? and IReadOnlyList<T> count - are at most one, and that one is assignable to the"
+                + " repository role. The root's id, its values and read models are other types and pass in any port."
+                + " The message names the root and every port that carries it. An empty selection passes.");
 
     private static IEnumerable<Interface> StoreInterfaces(DcaArchitecture arch) =>
         arch.Interfaces.Where(i => i.Name != arch.Layout.StoreSuffix && IsRole(arch, i, nameof(DcaMarkers.Store)));

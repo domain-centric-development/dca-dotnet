@@ -1058,19 +1058,9 @@ public sealed class HexagonalRules : IDcaRuleSet
                     .OrderBy(PortName, StringComparer.Ordinal))
                 {
                     var typesOf = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-                    foreach (var method in new[] { port }.Concat(port.GetInterfaces())
-                        .Where(i => !(i.Namespace is { } ns && ns.StartsWith("System", StringComparison.Ordinal)))
-                        .SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)))
+                    foreach (var (key, involved) in InvolvedBySignature(port))
                     {
-                        var key = $"{method.Name}({string.Join(", ", method.GetParameters().Select(p => SimpleName(p.ParameterType)))})";
-                        var types = typesOf.TryGetValue(key, out var known)
-                            ? known
-                            : typesOf[key] = new SortedSet<string>(StringComparer.Ordinal);
-                        foreach (var type in method.GetParameters().Select(p => p.ParameterType).Append(method.ReturnType)
-                            .SelectMany(Involved).Where(DomainType))
-                        {
-                            types.Add(SimpleName(type));
-                        }
+                        typesOf[key] = new SortedSet<string>(involved.Where(DomainType).Select(SimpleName), StringComparer.Ordinal);
                     }
 
                     var groups = ConceptGroups(typesOf);
@@ -1118,6 +1108,26 @@ public sealed class HexagonalRules : IDcaRuleSet
         }
 
         return namespaces;
+    }
+
+    /// <summary>
+    /// Each instance method of an interface, the methods of the interfaces it extends included with their type
+    /// arguments, worded with its parameter types, with the types its parameters and its return type name - unwrapped
+    /// from generic arguments, arrays and by-ref. Property getters count as methods.
+    /// </summary>
+    internal static SortedDictionary<string, List<Type>> InvolvedBySignature(Type port)
+    {
+        var typesOf = new SortedDictionary<string, List<Type>>(StringComparer.Ordinal);
+        foreach (var method in new[] { port }.Concat(port.GetInterfaces())
+            .Where(i => !(i.Namespace is { } ns && ns.StartsWith("System", StringComparison.Ordinal)))
+            .SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)))
+        {
+            var key = $"{method.Name}({string.Join(", ", method.GetParameters().Select(p => SimpleName(p.ParameterType)))})";
+            var types = typesOf.TryGetValue(key, out var known) ? known : typesOf[key] = new List<Type>();
+            types.AddRange(method.GetParameters().Select(p => p.ParameterType).Append(method.ReturnType).SelectMany(Involved));
+        }
+
+        return typesOf;
     }
 
     /// <summary>The types a signature type names - itself, its type arguments, array and by-ref elements.</summary>
