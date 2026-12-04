@@ -255,10 +255,22 @@ public abstract class DcaArchitectureTest
             Console.Out.WriteLine(experimental && !Selection.IncludesExperimental
                 ? $"[{ruleId}] not run — experimental; opt in with {DcaRuleSelection.ExperimentalKey} = true or WithExperimental()"
                 : $"[{ruleId}] not run — outside the configured rule selection");
+            Record(null);
             return;
         }
 
-        var outcome = DcaRuleExecution.Execute(rule, Architecture, Selection);
+        DcaRuleOutcome outcome;
+        try
+        {
+            outcome = DcaRuleExecution.Execute(rule, Architecture, Selection);
+        }
+        catch (Exception error) when (error is not DcaRuleViolationException)
+        {
+            Record(new DcaRuleOutcome(ruleId, DcaRuleStatus.Failed, error.Message) { Violations = new[] { error.Message } });
+            throw;
+        }
+
+        Record(outcome);
         switch (outcome.Status)
         {
             case DcaRuleStatus.Failed:
@@ -281,6 +293,102 @@ public abstract class DcaArchitectureTest
 
                 break;
         }
+    }
+
+    /// <summary>
+    /// Records one finished theory case of this class. When every case of <see cref="RuleIds"/> has finished,
+    /// the run is written as SARIF (<see cref="DcaSarif"/>) — on a green run as well. A run that executes only
+    /// some of the cases (a test filter) is written when the test process exits.
+    /// </summary>
+    private void Record(DcaRuleOutcome? outcome)
+    {
+        DcaSarifRun? complete = null;
+        lock (Gate)
+        {
+            if (!Runs.TryGetValue(GetType(), out var run))
+            {
+                Runs[GetType()] = run = new PendingRun(this);
+                RegisterExitWriter();
+            }
+
+            run.Cases++;
+            if (outcome is not null)
+            {
+                run.Outcomes.Add(outcome);
+            }
+
+            if (run.Cases >= ExpectedCases.Value && !run.Written)
+            {
+                run.Written = true;
+                complete = run.Snapshot();
+            }
+        }
+
+        if (complete is not null)
+        {
+            WriteSarif(complete);
+        }
+    }
+
+    private static readonly Dictionary<Type, PendingRun> Runs = new();
+    private static readonly Lazy<int> ExpectedCases = new(() => RuleIds().Count());
+    private static bool _exitWriterRegistered;
+
+    private static void RegisterExitWriter()
+    {
+        if (_exitWriterRegistered)
+        {
+            return;
+        }
+
+        _exitWriterRegistered = true;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            List<DcaSarifRun> pending;
+            lock (Gate)
+            {
+                pending = Runs.Values.Where(r => !r.Written).Select(r => r.Snapshot()).ToList();
+                foreach (var run in Runs.Values)
+                {
+                    run.Written = true;
+                }
+            }
+
+            pending.ForEach(WriteSarif);
+        };
+    }
+
+    private static void WriteSarif(DcaSarifRun run)
+    {
+        var start = DcaSarif.StartDirectory(AppContext.BaseDirectory);
+        var file = DcaSarif.TargetFile(start, FileProperties, Environment.GetEnvironmentVariable);
+        if (file is not null)
+        {
+            DcaSarif.Write(file, run with { ProjectRoot = DcaSarif.ProjectRoot(start, FileProperties, Environment.GetEnvironmentVariable) });
+        }
+    }
+
+    /// <summary>The outcomes of one test class, collected case by case until the run is complete.</summary>
+    private sealed class PendingRun
+    {
+        private readonly DcaRuleSelection _selection;
+        private readonly IReadOnlyList<IDcaRule> _rules;
+        private readonly IReadOnlyList<System.Reflection.Assembly> _assemblies;
+
+        internal PendingRun(DcaArchitectureTest test)
+        {
+            _selection = test.Selection;
+            _rules = test.Rules;
+            _assemblies = test.Assemblies.ToList();
+        }
+
+        internal int Cases { get; set; }
+
+        internal bool Written { get; set; }
+
+        internal List<DcaRuleOutcome> Outcomes { get; } = new();
+
+        internal DcaSarifRun Snapshot() => new(_selection, _rules, Outcomes.ToList(), _assemblies, string.Empty);
     }
 
     /// <summary>Extracts the bare rule id from the annotated display name.</summary>

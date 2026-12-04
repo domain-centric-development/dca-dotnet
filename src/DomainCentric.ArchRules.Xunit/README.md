@@ -11,6 +11,11 @@ public sealed class ArchitectureTest : DcaArchitectureTest
 }
 ```
 
+After its theory cases the class writes the run as SARIF 2.1.0 to `TestResults/dca/rules.sarif` in the test
+project directory — every catalog rule with its state, one result per violation with its source file. Configure
+it with `dca.sarif.path`, `dca.sarif.root`, `dca.sarif.enabled` in `dca-archunit.properties`, or with the
+environment variables `DCA_SARIF` (a path or `off`) and `DCA_SARIF_ROOT`.
+
 ## Requires xUnit v2
 
 This package builds on `xunit.core` 2.x. On an xUnit **v3** project it restores and compiles without a

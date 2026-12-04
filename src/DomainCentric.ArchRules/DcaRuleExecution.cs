@@ -51,12 +51,15 @@ public static class DcaRuleExecution
             return new DcaRuleOutcome(
                 rule.Id,
                 DcaRuleStatus.Passed,
-                observed.Count == 0 ? null : WithRuleId(string.Join("\n", observed), rule.Id));
+                observed.Count == 0 ? null : WithRuleId(string.Join("\n", observed), rule.Id))
+            {
+                Violations = observed.Where(line => !string.IsNullOrWhiteSpace(line)).ToList(),
+            };
         }
 
         var ignored = selection.IgnoredViolationPatterns(rule.Id).Select(p => new Regex(p, RegexOptions.Singleline)).ToList();
         var probe = DcaRule.StartProbe();
-        string? violations;
+        Found? violations;
         try
         {
             violations = Evaluate(rule, architecture, selection, ignored);
@@ -76,16 +79,26 @@ public static class DcaRuleExecution
         }
 
         var reason = selection.ReasonFor(rule.Id);
-        var report = WithRuleId(violations, rule.Id);
+        var report = WithRuleId(violations.Report, rule.Id);
         var message = reason is null ? report : report + "\n\nRecorded reason: " + reason;
         return new DcaRuleOutcome(
             rule.Id,
             severity == DcaSeverity.Warn ? DcaRuleStatus.Warned : DcaRuleStatus.Failed,
-            message);
+            message)
+        {
+            Violations = violations.Violations,
+        };
+    }
+
+    /// <summary>A violation report and its violations one by one (the header alone when the rule listed none).</summary>
+    private sealed record Found(string Report, IReadOnlyList<string> Violations)
+    {
+        internal static Found Of(DcaRuleViolationException violation) =>
+            new(violation.Message, violation.Violations.Count > 0 ? violation.Violations : new[] { violation.Header });
     }
 
     /// <summary>The violation report, or <c>null</c> when the rule holds.</summary>
-    private static string? Evaluate(IDcaRule rule, DcaArchitecture architecture, DcaRuleSelection selection, IReadOnlyList<Regex> ignored)
+    private static Found? Evaluate(IDcaRule rule, DcaArchitecture architecture, DcaRuleSelection selection, IReadOnlyList<Regex> ignored)
     {
         IArchRule? frozen = null;
         if (selection.IsFrozen(rule.Id))
@@ -116,11 +129,11 @@ public static class DcaRuleExecution
         {
             if (ignored.Count == 0)
             {
-                return violation.Message;
+                return Found.Of(violation);
             }
 
             var remaining = violation.Violations.Where(v => !MatchesAny(v, ignored)).ToList();
-            return remaining.Count == 0 ? null : violation.Retaining(remaining).Message;
+            return remaining.Count == 0 ? null : Found.Of(violation.Retaining(remaining));
         }
     }
 

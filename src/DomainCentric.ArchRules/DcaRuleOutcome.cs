@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace DomainCentric.ArchRules;
 
 /// <summary>How the evaluation of a rule ended.</summary>
@@ -29,4 +31,13 @@ public enum DcaRuleStatus
 /// The violation report for <see cref="DcaRuleStatus.Failed"/> and <see cref="DcaRuleStatus.Warned"/>,
 /// the recorded reason for <see cref="DcaRuleStatus.Skipped"/>, <c>null</c> when the rule passed.
 /// </param>
-public sealed record DcaRuleOutcome(string RuleId, DcaRuleStatus Status, string? Message);
+public sealed record DcaRuleOutcome(string RuleId, DcaRuleStatus Status, string? Message)
+{
+    /// <summary>
+    /// The violations one by one, as the rule reported them and without the <c>[DCA-…]</c> prefix of
+    /// <see cref="Message"/> — for <see cref="DcaRuleStatus.Failed"/> and <see cref="DcaRuleStatus.Warned"/>
+    /// the violations left after the tolerated ones (the header when the rule listed none), for an
+    /// informational rule the lines it observed, empty otherwise. One entry is one result of a SARIF run.
+    /// </summary>
+    public IReadOnlyList<string> Violations { get; init; } = System.Array.Empty<string>();
+}

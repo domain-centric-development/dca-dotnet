@@ -198,6 +198,29 @@ DcaRules.CheckAll(arch);                       // or CheckAll(arch, selection) w
 
 Violations are thrown as `DcaRuleViolationException`.
 
+### The run as SARIF
+
+After every theory case of a `DcaArchitectureTest` class has run — on a green run as well — the run is written as
+one SARIF 2.1.0 file, by default `TestResults/dca/rules.sarif` in the test project directory. `tool.driver.rules`
+lists every rule of the catalog in the order of `rules.json`, each with `properties.set`, `maturity`, `status` and
+`state` (`enabled`, `disabled`, `experimental-off`, `not-applicable`); `invocations[0].ruleConfigurationOverrides`
+holds the rules the configuration switched or lowered. `results` holds one entry per violation — `ruleId`,
+`ruleIndex`, `level` (`error` fails the run, `warning` was lowered, `note` is an informational observation), the
+message without the `[DCA-…]` prefix, and the source file relative to the project root (`uriBaseId: PROJECTROOT`).
+The file comes from the portable PDB of the assemblies under test: a type gives its file, a method
+(`Ns.Type::Method`) also the first line of its body; without a PDB, or for a violation that names no type, the
+result has no location.
+
+```properties
+dca.sarif.path    = TestResults/dca/rules.sarif   # relative to the test project directory
+dca.sarif.root    = ..                            # default: the nearest directory holding .git
+dca.sarif.enabled = false                         # switch writing off
+```
+
+The environment wins over the file: `DCA_SARIF` (a path, or `off`) and `DCA_SARIF_ROOT`. Outside xUnit,
+`DcaSarif.Write(file, new DcaSarifRun(...))` writes the same document from the outcomes of `DcaRuleExecution`.
+A test run that filters out some of the theory cases is written when the test process exits.
+
 ### 4. Run against Debug builds
 
 `DcaArchitecture.Load` refuses Release-built assemblies. Reason: in optimized builds the compiler emits

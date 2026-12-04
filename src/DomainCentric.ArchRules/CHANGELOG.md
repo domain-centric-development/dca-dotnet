@@ -6,6 +6,17 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+**The rule suite writes its run as SARIF 2.1.0 (WP-252).** `DcaArchitectureTest` writes, once every theory case of
+the class has run - green runs included -, `TestResults/dca/rules.sarif` in the test project directory: every
+catalog rule in `rules.json` order with `properties.set`/`maturity`/`status`/`state` (`enabled`, `disabled`,
+`experimental-off`, `not-applicable`), `defaultConfiguration` and `ruleConfigurationOverrides` for switched or
+lowered rules, and one result per violation (`ruleId`, `ruleIndex`, `level` error/warning/note, the message without
+the `[DCA-…]` prefix, the source file relative to the project root under `PROJECTROOT`, the line for a method).
+Locations come from the portable PDB (`System.Reflection.Metadata`, no new dependency). Keys `dca.sarif.path`,
+`dca.sarif.root`, `dca.sarif.enabled`; environment `DCA_SARIF` (path or `off`) and `DCA_SARIF_ROOT` win.
+`DcaSarif` / `DcaSarifRun` write the same document outside xUnit; `DcaRuleOutcome.Violations` carries the
+violations one by one.
+
 **`DCA-TAC-035` — an aggregate root is taken or returned whole by its repository only, experimental.** Same id and
 title as `dca-archunit`. Over every output-port interface (inherited methods with their type arguments, property
 getters), each concrete aggregate root that a parameter or return type names - unwrapped from `Task`, collections,
