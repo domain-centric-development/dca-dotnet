@@ -1060,7 +1060,15 @@ public sealed class HexagonalRules : IDcaRuleSet
                     var typesOf = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
                     foreach (var (key, involved) in InvolvedBySignature(port))
                     {
-                        typesOf[key] = new SortedSet<string>(involved.Where(DomainType).Select(SimpleName), StringComparer.Ordinal);
+                        var domain = involved.Where(DomainType).Distinct().ToList();
+                        if (key.EndsWith("()", StringComparison.Ordinal) && domain.Count > 0
+                            && domain.All(t => markers.Is(nameof(DcaMarkers.Id), t)))
+                        {
+                            domain.Clear();
+                        }
+
+                        domain.AddRange(domain.Select(d => ElementOf(d, DomainType)).OfType<Type>().ToList());
+                        typesOf[key] = new SortedSet<string>(domain.Select(SimpleName), StringComparer.Ordinal);
                     }
 
                     var groups = ConceptGroups(typesOf);
@@ -1088,8 +1096,33 @@ public sealed class HexagonalRules : IDcaRuleSet
         .Checking(
             "The methods of each port, linked when their signatures share a domain type, form at most one connected"
                 + " group. A port with one method passes; a method whose signature names no domain type is in no group, it"
-                + " neither links nor splits; overloads naming the same type are linked. Whether the one group is one"
+                + " neither links nor splits; overloads naming the same type are linked; a parameterless method naming identities only - the"
+                + " implementation's own identity - is in no group; a first-class collection (a type whose fields hold"
+                + " exactly one other domain type, in a collection or an array) names its element type too. Whether the one group is one"
                 + " purpose, and whether the port mirrors one implementation, is not checked - that is for the review.");
+
+    /// <summary>
+    /// The element type of a first-class collection: a type whose instance fields name exactly one other domain type,
+    /// held in a collection or an array.
+    /// </summary>
+    private static Type? ElementOf(Type type, Func<Type, bool> domainType)
+    {
+        var named = new HashSet<Type>();
+        var collection = false;
+        foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+        {
+            var domain = Involved(field.FieldType).Where(t => t != type && domainType(t)).ToList();
+            if (domain.Count > 0 && (field.FieldType.IsArray
+                || (field.FieldType != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(field.FieldType))))
+            {
+                collection = true;
+            }
+
+            named.UnionWith(domain);
+        }
+
+        return collection && named.Count == 1 ? named.First() : null;
+    }
 
     /// <summary>The namespaces of the vocabulary's marker types: its own generic types are no domain types.</summary>
     private static HashSet<string> VocabularyNamespaces(DcaMarkers markers)
