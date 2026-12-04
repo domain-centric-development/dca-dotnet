@@ -32,6 +32,15 @@ internal sealed class ModelPackages
             ? placement.LayerNamespace + "." + _arch.Layout.ModelSegment
             : null;
 
+    /// <summary>
+    /// The model namespace of the domain layer the type sits in, whether or not the type sits inside the model
+    /// namespace itself - for a type the domain layer holds beside its model.
+    /// </summary>
+    public string? ModelPackageOfLayer(IType type) =>
+        _arch.PlacementOf(type) is { Layer: DcaLayout.Layer.Domain } placement
+            ? placement.LayerNamespace + "." + _arch.Layout.ModelSegment
+            : null;
+
     /// <summary>Whether the type sits directly in its model namespace.</summary>
     public bool InModelPackageItself(IType type) =>
         ModelPackage(type) is { } model && model == Namespace(type);

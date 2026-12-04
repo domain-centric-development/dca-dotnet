@@ -21,12 +21,15 @@ public sealed class TacticalPatternRulesTests
         ["DCA-TAC-029"] = "negative fixture in ModelCut - AnEntityOutsideItsAggregatePackageIsReported",
         ["DCA-TAC-030"] = "negative fixture in ModelCut - AnAggregatePackageUsingAnotherIsReported",
         ["DCA-TAC-031"] = "negative fixture in ModelCut - TheModelPackageReachingDownIsReported",
+        ["DCA-TAC-032"] = "negative fixture in ModelPlacement - AnEventAwayFromItsRaisingAggregateIsReported",
+        ["DCA-TAC-033"] = "negative fixture in ModelPlacement - ASpecificationAwayFromItsAggregateIsReported",
+        ["DCA-TAC-034"] = "negative fixture in ModelPlacement - AFactoryAwayFromItsAggregateIsReported",
     };
 
     /// <summary>Experimental and stricter than the shared good fixture; its positive fixture is Primitives.Good.</summary>
-    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026", "DCA-TAC-028", "DCA-TAC-029", "DCA-TAC-030", "DCA-TAC-031" };
+    private static readonly string[] NotOnTheSharedGoodFixture = { "DCA-TAC-025", "DCA-TAC-026", "DCA-TAC-028", "DCA-TAC-029", "DCA-TAC-030", "DCA-TAC-031", "DCA-TAC-032", "DCA-TAC-033", "DCA-TAC-034" };
 
-    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").Append("DCA-TAC-028").Append("DCA-TAC-029").Append("DCA-TAC-030").Append("DCA-TAC-031").ToArray();
+    private static readonly string[] ExpectedIds = Enumerable.Range(1, 21).Select(i => $"DCA-TAC-{i:000}").Append("DCA-TAC-023").Append("DCA-TAC-024").Append("DCA-TAC-025").Append("DCA-TAC-026").Append("DCA-TAC-027").Append("DCA-TAC-028").Append("DCA-TAC-029").Append("DCA-TAC-030").Append("DCA-TAC-031").Append("DCA-TAC-032").Append("DCA-TAC-033").Append("DCA-TAC-034").ToArray();
 
     public static IEnumerable<object[]> RuleIds() =>
         ExpectedIds.Where(id => !NotOnTheSharedGoodFixture.Contains(id)).Select(id => new object[] { id });
@@ -295,5 +298,43 @@ public sealed class TacticalPatternRulesTests
         var message = ModelCutMessage("DCA-TAC-031");
         Assert.Contains("Model.Shelf uses", message);
         Assert.Contains("Member.MemberStatus of the sub-package", message);
+    }
+
+    private const string ModelPlacementGood = "DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Good";
+    private const string ModelPlacementBad = "DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Bad";
+
+    /// <summary>Events, specifications and factories beside their aggregate; the ones over two aggregates are left to review.</summary>
+    [Theory]
+    [InlineData("DCA-TAC-032")]
+    [InlineData("DCA-TAC-033")]
+    [InlineData("DCA-TAC-034")]
+    public void ModelTypesWithTheirAggregatePass(string id) => Rule(ModelPlacementGood, id).Check(Arch(ModelPlacementGood));
+
+    private static string ModelPlacementMessage(string id) =>
+        Assert.Throws<DcaRuleViolationException>(() => Rule(ModelPlacementBad, id).Check(Arch(ModelPlacementBad))).Message;
+
+    /// <summary>DCA-TAC-032: an event beside the model namespace, an event two aggregates raise.</summary>
+    [Fact]
+    public void AnEventAwayFromItsRaisingAggregateIsReported()
+    {
+        var message = ModelPlacementMessage("DCA-TAC-032");
+        Assert.Contains("Events.LoanOpened is raised by the aggregate in " + ModelPlacementBad + ".Lending.Domain.Model.Loans but sits in", message);
+        Assert.Contains("Model.LendingChanged is raised by the aggregates of several packages", message);
+    }
+
+    /// <summary>DCA-TAC-033: a specification over one aggregate in the namespace of another.</summary>
+    [Fact]
+    public void ASpecificationAwayFromItsAggregateIsReported()
+    {
+        var message = ModelPlacementMessage("DCA-TAC-033");
+        Assert.Contains("Loans.ActiveMemberSpecification is over the aggregate in " + ModelPlacementBad + ".Lending.Domain.Model.Members", message);
+    }
+
+    /// <summary>DCA-TAC-034: a factory of one aggregate loose in the model namespace.</summary>
+    [Fact]
+    public void AFactoryAwayFromItsAggregateIsReported()
+    {
+        var message = ModelPlacementMessage("DCA-TAC-034");
+        Assert.Contains("Model.MemberFactory is a factory of the aggregate in " + ModelPlacementBad + ".Lending.Domain.Model.Members", message);
     }
 }

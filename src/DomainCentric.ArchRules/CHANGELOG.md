@@ -14,6 +14,14 @@ it (directly or through held entities); one held by two aggregate namespaces is 
 aggregate namespace. `TAC-030`: no dependency from one aggregate namespace to another of the same model namespace.
 `TAC-031`: a type directly in the model namespace depends on no sub-namespace of it.
 
+**`DCA-TAC-032`…`DCA-TAC-034` — events, specifications and factories with their aggregate, experimental.** Same ids
+and titles as `dca-archunit`. `TAC-032`: a domain event sits in the aggregate namespace whose types construct it
+(`newobj` in the IL); one raised by two aggregate namespaces is reported, one raised by none is left to review.
+`TAC-033`: a specification over the roots of one aggregate namespace (method parameters, generic arguments of its
+supertypes) sits in it. `TAC-034`: a factory whose declared methods return the roots of one aggregate namespace (at
+any generic depth) sits in it. `TAC-028` and `TAC-030` name events, specifications and factories as part of the
+aggregate namespace.
+
 ## [0.14.0] - 2026-11-26
 
 ### Added

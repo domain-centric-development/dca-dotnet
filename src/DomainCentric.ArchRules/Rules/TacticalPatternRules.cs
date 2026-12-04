@@ -73,6 +73,9 @@ public sealed class TacticalPatternRules : IDcaRuleSet
             EntitiesLiveInThePackageOfTheirAggregate(),
             AggregatePackagesDoNotUseEachOther(),
             ModelPackageDependsOnNoSubPackage(),
+            DomainEventsLiveWithTheAggregateThatRaisesThem(),
+            SpecificationsLiveWithTheAggregateTheyTest(),
+            FactoriesLiveWithTheAggregateTheyBuild(),
         }.AsReadOnly();
     }
 
@@ -1374,7 +1377,8 @@ public sealed class TacticalPatternRules : IDcaRuleSet
             "DCA-TAC-028",
             "Every aggregate root lives in a package of its own below the model package",
             "The model package is cut along the consistency boundaries: one sub-package per aggregate holds its root,"
-            + " its entities, the values only it uses and its domain exceptions. A reader finds an aggregate by its"
+            + " its entities, the values only it uses, its factories, its domain events, the specifications over it and"
+            + " its domain exceptions. A reader finds an aggregate by its"
             + " package, and what belongs to two aggregates shows itself by sitting above them. Two roots in one"
             + " package, or a root loose in the model package, blur the boundary the transaction keeps",
             arch =>
@@ -1408,8 +1412,8 @@ public sealed class TacticalPatternRules : IDcaRuleSet
                 DcaRule.Fail(
                     "Every aggregate root must live in a package of its own below the model package.",
                     violations.OrderBy(v => v, StringComparer.Ordinal).ToList(),
-                    "move each aggregate root with its entities, the values only it uses and its domain exceptions into a"
-                    + " package of its own below the model package, named after the aggregate");
+                    "move each aggregate root with its entities, the values only it uses, its factories, its domain events,"
+                    + " the specifications over it and its domain exceptions into a package of its own below the model package, named after the aggregate");
             })
             .Experimental()
             .Selecting(
@@ -1518,8 +1522,8 @@ public sealed class TacticalPatternRules : IDcaRuleSet
             "A type in one aggregate package is not used by another aggregate package",
             "What one aggregate owns, another does not touch: the other aggregate is referenced by an identity, and an"
             + " identity or a value two aggregates need belongs to both - it lives in the model package above them,"
-            + " the lowest common package. Domain events, domain services, read models, the application and the"
-            + " adapters span aggregates and may use any of them",
+            + " the lowest common package. Domain services, read models, the application and the adapters span"
+            + " aggregates and may use any of them",
             arch =>
             {
                 var cut = CutOf(arch);
@@ -1594,6 +1598,213 @@ public sealed class TacticalPatternRules : IDcaRuleSet
                 "No selected type depends - by any dependency the assembly records - on a type in a sub-package of its"
                 + " own model package, whether that sub-package holds an aggregate root or not. An empty selection"
                 + " passes.");
+
+    /// <summary>The aggregate namespace of a runtime type, when it is a concrete aggregate root of the domain model.</summary>
+    private static string? AggregatePackageOfRoot(DcaArchitecture arch, ModelPackages cut, Type type)
+    {
+        var modelled = arch.TypeNamed(type.FullName) ?? arch.TypeNamed(type.FullName?.Replace('+', '.'));
+        return modelled is not null && IsCutAggregateRoot(arch, modelled) ? cut.AggregatePackage(modelled) : null;
+    }
+
+    /// <summary>
+    /// The shared check of DCA-TAC-032..034: each subject with exactly one aggregate namespace of its own model
+    /// namespace sits in it; with several, reported only where <paramref name="severalReported"/> says so.
+    /// </summary>
+    private static List<string> PlacedWithTheirAggregate(
+        ModelPackages cut,
+        IEnumerable<(IType Subject, IEnumerable<string> Packages)> subjects,
+        string verb,
+        bool severalReported)
+    {
+        var violations = new List<string>();
+        foreach (var (subject, packages) in subjects)
+        {
+            var model = cut.ModelPackageOfLayer(subject);
+            var owners = new SortedSet<string>(
+                packages.Where(p => model is not null && p.StartsWith(model + ".", StringComparison.Ordinal)),
+                StringComparer.Ordinal);
+            if (owners.Count == 1)
+            {
+                if (cut.SubPackage(subject) != owners.Min)
+                {
+                    violations.Add($"{subject.FullName} is {verb} the aggregate in {owners.Min} but sits in {subject.Namespace?.FullName}");
+                }
+            }
+            else if (owners.Count > 1 && severalReported)
+            {
+                violations.Add($"{subject.FullName} is raised by the aggregates of several packages: {string.Join(", ", owners)}");
+            }
+        }
+
+        return violations.OrderBy(v => v, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>DCA-TAC-032 (experimental). A domain event lives in the namespace of the aggregate that raises it.</summary>
+    public static IDcaRule DomainEventsLiveWithTheAggregateThatRaisesThem() =>
+        DcaRule.Check(
+            "DCA-TAC-032",
+            "A domain event lives in the package of the aggregate that raises it",
+            "The aggregate whose state change the event records owns it; the event sits beside the root that raises"
+            + " it, so the aggregate package shows what the aggregate does and what it announces. An event raised by"
+            + " two aggregates is two facts under one name",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                var events = NonInterfaceTypes(arch)
+                    .Where(t => !(t is Class { IsAbstract: true })
+                        && IsRole(arch, t, nameof(DcaMarkers.DomainEvent))
+                        && cut.ModelPackageOfLayer(t) is not null)
+                    .ToList();
+                var byName = events.ToDictionary(e => e.FullName, StringComparer.Ordinal);
+                var raisers = events.ToDictionary(e => e.FullName, _ => new SortedSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+                foreach (var type in NonInterfaceTypes(arch))
+                {
+                    if (cut.AggregatePackage(type) is not { } from || arch.RuntimeType(type) is not { } runtime)
+                    {
+                        continue;
+                    }
+
+                    foreach (var unit in new IntraClassCalls(runtime).Units)
+                    {
+                        foreach (var (_, operand) in IntraClassCalls.IlInstructions(unit))
+                        {
+                            if (operand is not ConstructorInfo { DeclaringType: { } built })
+                            {
+                                continue;
+                            }
+
+                            var name = built.IsGenericType ? built.GetGenericTypeDefinition().FullName : built.FullName;
+                            if (name is null || !byName.ContainsKey(name))
+                            {
+                                continue;
+                            }
+
+                            var site = unit.DeclaringType?.FullName ?? "";
+                            if (site == name || site.StartsWith(name + "+", StringComparison.Ordinal))
+                            {
+                                continue;
+                            }
+
+                            raisers[name].Add(from);
+                        }
+                    }
+                }
+
+                DcaRule.Fail(
+                    "Every domain event must live in the package of the aggregate that raises it.",
+                    PlacedWithTheirAggregate(cut, events.Select(e => (e, (IEnumerable<string>)raisers[e.FullName])), "raised by", true),
+                    "move the event into the package of the aggregate that raises it; an event two aggregates raise is two"
+                    + " events");
+            })
+            .Experimental()
+            .Selecting(
+                "Concrete types assignable to the domain-event role that the layout places in a domain layer, with"
+                + " their runtime type in the loaded assemblies.")
+            .Checking(
+                "An event is raised by an aggregate package when a type there - its nested types, closures and state"
+                + " machines included - constructs it: a newobj of one of its constructors in the IL. Constructions"
+                + " inside the event type itself do not count, and only aggregate packages of the event's own model"
+                + " package count. Raised by one aggregate package, the event sits in that package or below it; raised"
+                + " by two or more, it is reported; raised by none - only a domain service builds it, say - it is not"
+                + " checked and left to review. An empty selection passes.");
+
+    /// <summary>DCA-TAC-033 (experimental). A specification over one aggregate lives in that aggregate's namespace.</summary>
+    public static IDcaRule SpecificationsLiveWithTheAggregateTheyTest() =>
+        DcaRule.Check(
+            "DCA-TAC-033",
+            "A specification over one aggregate lives in that aggregate's package",
+            "A specification is a rule about one aggregate's state; it belongs to that aggregate as much as its"
+            + " invariants do. A specification over two aggregates takes both and is a domain service",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+                    | BindingFlags.Static | BindingFlags.DeclaredOnly;
+                var subjects = new List<(IType, IEnumerable<string>)>();
+                foreach (var spec in NonInterfaceTypes(arch).Where(t =>
+                             t.Name != arch.Layout.SpecificationSuffix
+                             && t.FullName != arch.Layout.Markers.Specification
+                             && (AdvancedPatternRules.IsSpecificationRole(arch, t)
+                                 || t.Name.EndsWith(arch.Layout.SpecificationSuffix, StringComparison.Ordinal))
+                             && cut.ModelPackageOfLayer(t) is not null))
+                {
+                    if (arch.RuntimeType(spec) is not { } runtime)
+                    {
+                        continue;
+                    }
+
+                    var over = runtime.GetMethods(declared).SelectMany(m => m.GetParameters()).Select(p => p.ParameterType)
+                        .Concat(new[] { runtime.BaseType }.OfType<Type>().Concat(runtime.GetInterfaces())
+                            .Where(s => s.IsGenericType).SelectMany(s => s.GetGenericArguments()))
+                        .SelectMany(InvolvedRuntimeTypes)
+                        .Select(t => AggregatePackageOfRoot(arch, cut, t))
+                        .OfType<string>()
+                        .ToList();
+                    subjects.Add((spec, over));
+                }
+
+                DcaRule.Fail(
+                    "Every specification over one aggregate must live in that aggregate's package.",
+                    PlacedWithTheirAggregate(cut, subjects, "over", false),
+                    "move the specification into the package of the aggregate it tests");
+            })
+            .Experimental()
+            .Selecting(
+                "Non-interface types that the layout places in a domain layer and that are assignable to the configured"
+                + " specification role or whose simple name ends with Specification, the role's own type and a type"
+                + " named exactly Specification excluded, with their runtime type in the loaded assemblies.")
+            .Checking(
+                "A specification is over the aggregate roots that appear - themselves, in arrays or as generic"
+                + " arguments at any depth - as the type of a parameter of a method it declares, or as a type argument"
+                + " of a generic base type or interface it extends or implements; only roots of its own model package,"
+                + " mapped to their aggregate package. Over one aggregate package, the specification sits in that"
+                + " package or below it; over two or more - a domain service - or over none, it is not checked. Generic"
+                + " combinators take no root and are never over anything. An empty selection passes.");
+
+    /// <summary>DCA-TAC-034 (experimental). A factory of an aggregate lives in that aggregate's namespace.</summary>
+    public static IDcaRule FactoriesLiveWithTheAggregateTheyBuild() =>
+        DcaRule.Check(
+            "DCA-TAC-034",
+            "A factory of an aggregate lives in that aggregate's package",
+            "A factory builds one aggregate whole and valid; it knows the aggregate's inside and changes with it. A"
+            + " factory that builds from several aggregates is a domain service",
+            arch =>
+            {
+                var cut = CutOf(arch);
+                const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+                    | BindingFlags.Static | BindingFlags.DeclaredOnly;
+                var subjects = new List<(IType, IEnumerable<string>)>();
+                foreach (var factory in NonInterfaceTypes(arch).Where(t =>
+                             IsRole(arch, t, nameof(DcaMarkers.Factory)) && cut.ModelPackageOfLayer(t) is not null))
+                {
+                    if (arch.RuntimeType(factory) is not { } runtime)
+                    {
+                        continue;
+                    }
+
+                    var of = runtime.GetMethods(declared).Select(m => m.ReturnType)
+                        .SelectMany(InvolvedRuntimeTypes)
+                        .Select(t => AggregatePackageOfRoot(arch, cut, t))
+                        .OfType<string>()
+                        .ToList();
+                    subjects.Add((factory, of));
+                }
+
+                DcaRule.Fail(
+                    "Every factory of one aggregate must live in that aggregate's package.",
+                    PlacedWithTheirAggregate(cut, subjects, "a factory of", false),
+                    "move the factory into the package of the aggregate it builds");
+            })
+            .Experimental()
+            .Selecting(
+                "Non-interface types assignable to the factory role that the layout places in a domain layer, with"
+                + " their runtime type in the loaded assemblies.")
+            .Checking(
+                "A factory is of the aggregate roots that appear in the return type of a method it declares - the type"
+                + " itself or any of its generic arguments, at any depth, so Task<T> and T? count; only roots of its own"
+                + " model package, mapped to their aggregate package. Of one aggregate package, the factory sits in that"
+                + " package or below it; of two or more - a domain service - or of none, it is not checked. An empty"
+                + " selection passes.");
 
     /// <summary>The owner id type an aggregate binds on the generic interface that carries the owned role.</summary>
     private static Type? OwnerIdOf(DcaArchitecture arch, Type aggregate)
