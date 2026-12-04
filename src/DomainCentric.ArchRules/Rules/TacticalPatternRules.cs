@@ -1668,7 +1668,13 @@ public sealed class TacticalPatternRules : IDcaRuleSet
                     {
                         foreach (var (_, operand) in IntraClassCalls.IlInstructions(unit))
                         {
-                            if (operand is not ConstructorInfo { DeclaringType: { } built })
+                            var built = operand switch
+                            {
+                                ConstructorInfo c => c.DeclaringType,
+                                MethodInfo { IsStatic: true } m when m.DeclaringType is { } d && m.ReturnType == d => d,
+                                _ => null,
+                            };
+                            if (built is null)
                             {
                                 continue;
                             }
@@ -1702,7 +1708,8 @@ public sealed class TacticalPatternRules : IDcaRuleSet
                 + " their runtime type in the loaded assemblies.")
             .Checking(
                 "An event is raised by an aggregate package when a type there - its nested types, closures and state"
-                + " machines included - constructs it: a newobj of one of its constructors in the IL. Constructions"
+                + " machines included - constructs it: a newobj of one of its constructors in the IL, or a call of a static method of the event that"
+                + " returns it. Constructions"
                 + " inside the event type itself do not count, and only aggregate packages of the event's own model"
                 + " package count. Raised by one aggregate package, the event sits in that package or below it; raised"
                 + " by two or more, it is reported; raised by none - only a domain service builds it, say - it is not"

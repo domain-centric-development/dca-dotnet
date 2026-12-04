@@ -7,7 +7,10 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Bad.Lending.Doma
 {
     using DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Bad.Lending.Domain.Model.Loans;
 
-    public sealed record LoanOpened(Guid EventId, DateTimeOffset OccurredOn, LoanId LoanId) : IDomainEvent;
+    public sealed record LoanOpened(Guid EventId, DateTimeOffset OccurredOn, LoanId LoanId) : IDomainEvent
+    {
+        public static LoanOpened Now(LoanId loanId) => new(Guid.NewGuid(), DateTimeOffset.UtcNow, loanId);
+    }
 }
 
 namespace DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Bad.Lending.Domain.Model
@@ -41,7 +44,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.ModelPlacement.Bad.Lending.Doma
         public static Loan Open()
         {
             var loan = new Loan(new LoanId(Guid.NewGuid().ToString()));
-            loan.RegisterEvent(new LoanOpened(Guid.NewGuid(), DateTimeOffset.UtcNow, loan.Id));
+            loan.RegisterEvent(LoanOpened.Now(loan.Id));
             loan.RegisterEvent(new LendingChanged(Guid.NewGuid(), DateTimeOffset.UtcNow));
             return loan;
         }
