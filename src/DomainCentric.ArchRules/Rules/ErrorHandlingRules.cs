@@ -26,7 +26,7 @@ namespace DomainCentric.ArchRules.Rules;
 public sealed class ErrorHandlingRules : IDcaRuleSet
 {
     /// <summary>Java rules of this set that have no .NET reading (none).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     private static readonly string[] ForbiddenSuffixes = { "Error", "Fault", "Failure" };
 

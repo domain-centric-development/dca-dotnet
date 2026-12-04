@@ -21,6 +21,12 @@ public static class DcaRules
     /// <summary>A retired identity is never reused.</summary>
     public sealed record RetiredRule(string Reason, string Replacement, string Since);
 
+    /// <summary>
+    /// A catalog rule a rule set does not check in .NET: the id keeps its one title, the reason says why it has no
+    /// .NET counterpart.
+    /// </summary>
+    public sealed record NotApplicableRule(string Title, string Reason);
+
     /// <summary>Stable registry for compatibility, migration and catalog history.</summary>
     public static IReadOnlyDictionary<string, RetiredRule> Retired() => RetiredRegistry;
     private static readonly IReadOnlyDictionary<string, RetiredRule> RetiredRegistry =

@@ -17,7 +17,7 @@ namespace DomainCentric.ArchRules.Rules;
 public sealed class LayeredRules : IDcaRuleSet
 {
     /// <summary>Java rules of this set that have no .NET reading (none).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public LayeredRules(DcaLayout layout)
     {

@@ -20,8 +20,8 @@ namespace DomainCentric.ArchRules.Rules;
 /// </summary>
 public sealed class UseCaseRules : IDcaRuleSet
 {
-    /// <summary>Java rules of this set that have no .NET counterpart (id → reason).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    /// <summary>Java rules of this set that have no .NET counterpart (id → title and reason).</summary>
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public UseCaseRules(DcaLayout layout)
     {

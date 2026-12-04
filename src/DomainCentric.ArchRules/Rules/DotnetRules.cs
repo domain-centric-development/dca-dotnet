@@ -25,7 +25,7 @@ namespace DomainCentric.ArchRules.Rules;
 public sealed class DotnetRules : IDcaRuleSet
 {
     /// <summary>Java rule ids without a .NET reading — none, this set is .NET-native.</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public DotnetRules(DcaLayout layout)
     {

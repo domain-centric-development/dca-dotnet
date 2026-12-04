@@ -36,7 +36,7 @@ public sealed class TacticalPatternRules : IDcaRuleSet
     };
 
     /// <summary>Rule ids of the Java catalog that have no .NET reading (none in this set).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public TacticalPatternRules(DcaLayout layout)
     {

@@ -23,9 +23,9 @@ foreach (var set in ruleSets)
         entries.Add(new Entry(set.Name, rule.Id, rule.Title, rule.Rationale, rule.Selects, rule.Checks, rule.Kind == DcaRuleKind.Informational ? "informational" : "enforced", null, rule.Maturity == DcaRuleMaturity.Experimental ? "experimental" : "released", rule.Freezable));
     }
 
-    foreach (var (id, reason) in NotApplicable(set))
+    foreach (var (id, title, reason) in NotApplicable(set))
     {
-        entries.Add(new Entry(set.Name, id, "(not applicable in .NET)", reason, "", "", "n/a", reason, null, false));
+        entries.Add(new Entry(set.Name, id, title, reason, "", "", "n/a", reason, null, false));
     }
 }
 
@@ -50,7 +50,7 @@ var json = JsonSerializer.Serialize(
         version = libraryVersion,
         rules = entries.Select(e => e.Status != "n/a"
         ? (object)new { set = e.Set, id = e.Id, title = e.Title, rationale = e.Rationale, selects = e.Selects, checks = e.Checks, implementation = "dotnet", status = e.Status, maturity = e.Maturity, freezable = e.Freezable }
-        : new { set = e.Set, id = e.Id, status = "n/a", reason = e.Reason }),
+        : new { set = e.Set, id = e.Id, title = e.Title, status = "n/a", reason = e.Reason }),
         retired = DcaRules.Retired().OrderBy(e => e.Key).Select(e => new { id = e.Key, reason = e.Value.Reason, replacement = e.Value.Replacement, since = e.Value.Since })
     },
     new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -96,7 +96,7 @@ Console.WriteLine($"{enforced} enforced, {informational} informational, {DcaRule
 
 static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ");
 
-static IEnumerable<(string, string)> NotApplicable(IDcaRuleSet set)
+static IEnumerable<(string, string, string)> NotApplicable(IDcaRuleSet set)
 {
     var field = set.GetType().GetField("NotApplicable", BindingFlags.Public | BindingFlags.Static);
     if (field?.GetValue(null) is IEnumerable dict)
@@ -104,8 +104,8 @@ static IEnumerable<(string, string)> NotApplicable(IDcaRuleSet set)
         foreach (var item in dict)
         {
             var key = item.GetType().GetProperty("Key")!.GetValue(item)!.ToString()!;
-            var value = item.GetType().GetProperty("Value")!.GetValue(item)!.ToString()!;
-            yield return (key, value);
+            var value = (DcaRules.NotApplicableRule)item.GetType().GetProperty("Value")!.GetValue(item)!;
+            yield return (key, value.Title, value.Reason);
         }
     }
 }

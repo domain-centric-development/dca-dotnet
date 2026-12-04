@@ -51,9 +51,10 @@ public sealed class FrameworkNeutralityTests
                 }
             }
 
-            foreach (var (id, reason) in NotApplicable(set))
+            foreach (var (id, rule) in NotApplicable(set))
             {
-                offences.AddRange(OffencesIn(id + " (n/a reason)", reason));
+                offences.AddRange(OffencesIn(id + " (n/a title)", rule.Title));
+                offences.AddRange(OffencesIn(id + " (n/a reason)", rule.Reason));
             }
         }
 
@@ -114,10 +115,10 @@ public sealed class FrameworkNeutralityTests
                 .Where(l => l.StartsWith("///", StringComparison.Ordinal))
                 .Select(l => l.Substring(3).Trim()));
 
-    private static IEnumerable<(string, string)> NotApplicable(IDcaRuleSet set)
+    private static IEnumerable<(string, DcaRules.NotApplicableRule)> NotApplicable(IDcaRuleSet set)
     {
         var field = set.GetType().GetField("NotApplicable");
-        if (field?.GetValue(null) is IReadOnlyDictionary<string, string> dict)
+        if (field?.GetValue(null) is IReadOnlyDictionary<string, DcaRules.NotApplicableRule> dict)
         {
             foreach (var pair in dict)
             {

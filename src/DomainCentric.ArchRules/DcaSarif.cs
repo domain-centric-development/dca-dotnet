@@ -331,8 +331,8 @@ public static class DcaSarif
                 foreach (var pair in pairs)
                 {
                     var id = pair.GetType().GetProperty("Key")!.GetValue(pair)!.ToString()!;
-                    var reason = pair.GetType().GetProperty("Value")!.GetValue(pair)!.ToString()!;
-                    entries.Add(new Entry(set.Name, id, "(not applicable in .NET)", reason, "n/a", null, reason));
+                    var rule = (DcaRules.NotApplicableRule)pair.GetType().GetProperty("Value")!.GetValue(pair)!;
+                    entries.Add(new Entry(set.Name, id, rule.Title, rule.Reason, "n/a", null, rule.Reason));
                 }
             }
         }

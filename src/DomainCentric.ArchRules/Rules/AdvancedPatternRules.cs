@@ -24,8 +24,8 @@ public sealed class AdvancedPatternRules : IDcaRuleSet
 {
     private static readonly string[] SchemaFields = { "schemaVersion", "eventVersion", "contractVersion" };
 
-    /// <summary>Java rules of this set that have no .NET counterpart (id → reason). None.</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    /// <summary>Java rules of this set that have no .NET counterpart (id → title and reason). None.</summary>
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public AdvancedPatternRules(DcaLayout layout)
     {

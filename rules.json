@@ -1613,6 +1613,7 @@
     {
       "set": "naming",
       "id": "DCA-NAM-002",
+      "title": "Diagnostic: use cases without injectable stereotypes",
       "status": "n/a",
       "reason": ".NET has no injectable stereotype attribute — use cases are registered in the DI container by code, there is no attribute to check"
     },

@@ -27,8 +27,8 @@ namespace DomainCentric.ArchRules.Rules;
 /// </remarks>
 public sealed class ContextMapRules : IDcaRuleSet
 {
-    /// <summary>Java rules of this set that have no .NET counterpart (id → reason).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>();
+    /// <summary>Java rules of this set that have no .NET counterpart (id → title and reason).</summary>
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>();
 
     public ContextMapRules(DcaLayout layout)
     {

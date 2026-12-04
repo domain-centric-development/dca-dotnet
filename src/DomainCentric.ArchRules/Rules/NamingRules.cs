@@ -15,10 +15,10 @@ namespace DomainCentric.ArchRules.Rules;
 /// </summary>
 public sealed class NamingRules : IDcaRuleSet
 {
-    /// <summary>Java rules of this set that have no .NET counterpart (id → reason).</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotApplicable = new Dictionary<string, string>
+    /// <summary>Java rules of this set that have no .NET counterpart (id → title and reason).</summary>
+    public static readonly IReadOnlyDictionary<string, DcaRules.NotApplicableRule> NotApplicable = new Dictionary<string, DcaRules.NotApplicableRule>
     {
-        ["DCA-NAM-002"] = ".NET has no injectable stereotype attribute — use cases are registered in the DI container by code, there is no attribute to check",
+        ["DCA-NAM-002"] = new("Diagnostic: use cases without injectable stereotypes", ".NET has no injectable stereotype attribute — use cases are registered in the DI container by code, there is no attribute to check"),
     };
 
     public NamingRules(DcaLayout layout)
