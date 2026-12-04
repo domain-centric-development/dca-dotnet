@@ -4,6 +4,8 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-04
+
 ### Added
 
 **The rule suite writes its run as SARIF 2.1.0 (WP-252).** `DcaArchitectureTest` writes, once every theory case of
@@ -28,7 +30,9 @@ models pass in any port; the violation names the root and every port that carrie
 their return type - are linked when their signatures share a domain type (unwrapped from `Task`, collections, results,
 arrays and nullables; a type of the domain layer or of a domain building-block role); more than one connected group
 fails, and the violation names each group's methods and the types that hold it. A one-method port passes; a method
-naming no domain type neither links nor splits; overloads naming the same type are linked.
+naming no domain type neither links nor splits; overloads naming the same type are linked. A parameterless method naming
+identities only - the implementation's own identity - is in no group; a first-class collection (a type whose fields
+hold exactly one other domain type, in a collection or an array) names its element type too.
 
 **`DCA-TAC-028`…`DCA-TAC-031` — the domain model cut along aggregate boundaries, experimental.** Same ids and titles
 as `dca-archunit`. The sub-namespace directly below a context's model namespace is an aggregate namespace when it holds
@@ -45,6 +49,15 @@ and titles as `dca-archunit`. `TAC-032`: a domain event sits in the aggregate na
 supertypes) sits in it. `TAC-034`: a factory whose declared methods return the roots of one aggregate namespace (at
 any generic depth) sits in it. `TAC-028` and `TAC-030` name events, specifications and factories as part of the
 aggregate namespace.
+
+### Changed
+
+**A not-applicable rule carries its catalog title.** `NotApplicable` of every rule set maps an id to
+`DcaRules.NotApplicableRule(Title, Reason)` instead of the reason alone - a source change for code that reads the
+field. `rules.json` and the SARIF rule list give the n/a entry (`DCA-NAM-002`) the title of the id instead of none or
+the placeholder `(not applicable in .NET)`.
+
+Depends on `DomainCentric.BuildingBlocks` 0.4.0.
 
 ## [0.14.0] - 2026-11-26
 
