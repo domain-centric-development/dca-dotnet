@@ -6,12 +6,12 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
-**`DCA-HEX-022` — an output port whose callers split into disjoint method groups is two ports, experimental.** Same
-id and title as `dca-archunit`. The methods of each output-port interface, linked when one use case calls both (read
-from the use case's IL, async state machines and closures included), form at most one connected group; the violation
-names the groups and their callers. A port with one calling use case, a method no use case calls and a port only
-adapters or tests call pass. A call is counted on the port the use case holds in a field when exactly one held port
-declares or inherits the method.
+**`DCA-HEX-022` — an output port that serves unrelated concepts is two ports, experimental.** Same id and title as
+`dca-archunit`. The methods of each output-port interface - inherited ones with their type arguments, property getters by
+their return type - are linked when their signatures share a domain type (unwrapped from `Task`, collections, results,
+arrays and nullables; a type of the domain layer or of a domain building-block role); more than one connected group
+fails, and the violation names each group's methods and the types that hold it. A one-method port passes; a method
+naming no domain type neither links nor splits; overloads naming the same type are linked.
 
 **`DCA-TAC-028`…`DCA-TAC-031` — the domain model cut along aggregate boundaries, experimental.** Same ids and titles
 as `dca-archunit`. The sub-namespace directly below a context's model namespace is an aggregate namespace when it holds

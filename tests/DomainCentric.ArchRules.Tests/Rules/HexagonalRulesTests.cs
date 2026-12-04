@@ -18,7 +18,7 @@ public sealed class HexagonalRulesTests
         ["DCA-HEX-018"] = "negative fixture in ControllerPlace - AControllerOutsideTheIncomingAdaptersIsReported",
         ["DCA-HEX-019"] = "negative fixture in PortPlace - AnOutputPortImplementedOutsideTheOutgoingAdaptersIsReported",
         ["DCA-HEX-020"] = "informational diagnostic, never fails - a role read in the adapter's code is observed in Authorization.Bad",
-        ["DCA-HEX-022"] = "negative fixture in GodPort - AnOutputPortWithDisjointCallerGroupsIsReported",
+        ["DCA-HEX-022"] = "negative fixture in GodPort - AnOutputPortServingUnrelatedConceptsIsReported",
 
     };
 
@@ -140,24 +140,27 @@ public sealed class HexagonalRulesTests
     }
 
     /// <summary>
-    /// DCA-HEX-022: the port two groups of use cases call without sharing a method is reported, with its groups and
-    /// their callers; the method no use case calls is in no group.
+    /// DCA-HEX-022: the port whose methods fall into two groups sharing no domain type is reported, with each group's
+    /// methods and the types that hold it; the method naming no domain type is in no group.
     /// </summary>
     [Fact]
-    public void AnOutputPortWithDisjointCallerGroupsIsReported()
+    public void AnOutputPortServingUnrelatedConceptsIsReported()
     {
         var message = Assert.Throws<DcaRuleViolationException>(
             () => CheckGodPort("DomainCentric.ArchRules.Tests.Fixtures.GodPort.Bad")).Message;
 
-        Assert.Contains("ILoanStore has 2 method groups", message, System.StringComparison.Ordinal);
-        Assert.Contains("{Find(String), Save(String)} called by OpenLoanUseCase, ReturnLoanUseCase", message, System.StringComparison.Ordinal);
-        Assert.Contains("{NotifyMember(String, String)} called by RemindMemberUseCase", message, System.StringComparison.Ordinal);
-        Assert.DoesNotContain("Purge", message, System.StringComparison.Ordinal);
+        Assert.Contains("ICustomerPricing has 2 method groups", message, System.StringComparison.Ordinal);
+        Assert.Contains("{FindCustomerAsync(CustomerId), SaveCustomerAsync(Customer)} held by Customer, CustomerId", message, System.StringComparison.Ordinal);
+        Assert.Contains("{PriceOf(String)} held by Price", message, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("Count", message, System.StringComparison.Ordinal);
     }
 
-    /// <summary>One group linked by a shared method, a single calling use case, an uncalled method and a port only an adapter calls pass.</summary>
+    /// <summary>
+    /// A repository whose methods all name its aggregate, a port with a property naming no domain type, overloads of
+    /// one lookup and a one-method port all pass.
+    /// </summary>
     [Fact]
-    public void OneGroupASingleCallerAnUncalledMethodAndAnAdapterOnlyPortPass() =>
+    public void OneConceptAnUntypedMemberOverloadsAndAOneMethodPortPass() =>
         CheckGodPort("DomainCentric.ArchRules.Tests.Fixtures.GodPort.Good");
 
     private static void CheckPortPlace(string ns)

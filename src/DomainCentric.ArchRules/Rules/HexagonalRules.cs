@@ -51,7 +51,7 @@ public sealed class HexagonalRules : IDcaRuleSet
             OutputPortImplementationsResideInOutgoingAdapters(),
             ClaimsOnlyAuthorizationIsDeclaredOnTheRoute(),
             OutgoingAdaptersDoNotChangeAggregates(),
-            OutputPortsServeOneGroupOfCallers(),
+            OutputPortsServeOneConcept(),
         }.AsReadOnly();
     }
 
@@ -1020,128 +1020,168 @@ public sealed class HexagonalRules : IDcaRuleSet
     private static bool IsRole(DcaArchitecture arch, IType type, string role) =>
         arch.Layout.Markers.Is(role, type) || arch.Layout.Markers.Is(role, arch.RuntimeType(type));
 
+    /// <summary>The roles whose types are the domain's own concepts, the types a port's signatures name.</summary>
+    private static readonly string[] DomainTypeRoles =
+    {
+        nameof(DcaMarkers.AggregateRoot), nameof(DcaMarkers.Owned), nameof(DcaMarkers.Entity), nameof(DcaMarkers.Value),
+        nameof(DcaMarkers.Id), nameof(DcaMarkers.DomainEvent), nameof(DcaMarkers.Specification),
+    };
+
     /// <summary>
-    /// DCA-HEX-022 (experimental). An output port serves one purpose: its methods, linked by the use cases that call
-    /// them, form one connected group. Two groups no use case links are callers that never share a method - the port
-    /// is two ports. Read from the IL of each use case, its async state machines and closures included; a method no
-    /// use case calls is not guessed into a group.
+    /// DCA-HEX-022 (experimental). An output port serves one concept: its methods, linked by the domain types their
+    /// signatures share, form one connected group. Two groups that share no domain type are two concepts behind one
+    /// interface - the port is two ports.
     /// </summary>
-    public IDcaRule OutputPortsServeOneGroupOfCallers() =>
+    public IDcaRule OutputPortsServeOneConcept() =>
         DcaRule.Check(
             "DCA-HEX-022",
-            "Output ports whose methods split into groups of disjoint callers are two ports",
+            "An output port that serves unrelated concepts is two ports",
             "An output port is one conversation the application holds with the outside - one aggregate's persistence"
-                + " or one external capability. When its methods fall into groups that no use case calls together, the"
-                + " callers never share a method: each group changes for its own callers, every adapter implements both,"
-                + " and every caller depends on methods it does not use. The size of the port is not the signal; the"
-                + " callers are",
+                + " or one external capability. When its methods fall into groups whose signatures share no domain type,"
+                + " the port serves unrelated concepts: each group changes for its own concept, every adapter implements"
+                + " both, and every caller depends on a concept it does not use. The size of the port is not the signal;"
+                + " the concepts its signatures name are",
             arch =>
             {
                 var markers = arch.Layout.Markers;
-                bool Port(Type? t) => t is { IsInterface: true } && markers.Is(nameof(DcaMarkers.OutputPort), t);
-                var calls = new SortedDictionary<string, SortedDictionary<string, SortedSet<string>>>(StringComparer.Ordinal);
-                foreach (var useCase in arch.RuntimeTypes()
-                    .Where(t => !t.IsNested && !t.IsInterface && markers.Is(nameof(DcaMarkers.UseCase), t)))
-                {
-                    var held = HeldTypes(useCase).Where(Port).ToList();
-                    foreach (var unit in new IntraClassCalls(useCase).Units)
-                    {
-                        foreach (var target in IntraClassCalls.IlCalls(unit))
-                        {
-                            if (!Port(target.DeclaringType))
-                            {
-                                continue;
-                            }
-
-                            var declaring = target.DeclaringType!;
-                            var through = held.Where(declaring.IsAssignableFrom).Distinct().ToList();
-                            var port = through.Count == 1 ? through[0] : declaring;
-                            var method = $"{target.Name}({string.Join(", ", target.GetParameters().Select(p => SimpleName(p.ParameterType)))})";
-                            var callers = calls.TryGetValue(PortName(port), out var c)
-                                ? c
-                                : calls[PortName(port)] = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-                            var methods = callers.TryGetValue(useCase.Name, out var m)
-                                ? m
-                                : callers[useCase.Name] = new SortedSet<string>(StringComparer.Ordinal);
-                            methods.Add(method);
-                        }
-                    }
-                }
+                var vocabulary = VocabularyNamespaces(markers);
+                bool DomainType(Type t) =>
+                    !t.IsPrimitive && t != typeof(string) && t != typeof(decimal) && !t.IsGenericParameter
+                    && t.Namespace is { } ns && !vocabulary.Contains(ns)
+                    && !ns.StartsWith("System", StringComparison.Ordinal) && !ns.StartsWith("Microsoft", StringComparison.Ordinal)
+                    && (arch.InLayer(t, DcaLayout.Layer.Domain) || DomainTypeRoles.Any(r => markers.Is(r, t)));
 
                 var violations = new List<string>();
-                foreach (var (port, callers) in calls)
+                foreach (var port in arch.RuntimeTypes()
+                    .Where(t => t.IsInterface && markers.Is(nameof(DcaMarkers.OutputPort), t)
+                        && !(t.Namespace is { } ns && vocabulary.Contains(ns)))
+                    .OrderBy(PortName, StringComparer.Ordinal))
                 {
-                    var groups = CallerGroups(callers);
+                    var typesOf = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+                    foreach (var method in new[] { port }.Concat(port.GetInterfaces())
+                        .Where(i => !(i.Namespace is { } ns && ns.StartsWith("System", StringComparison.Ordinal)))
+                        .SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)))
+                    {
+                        var key = $"{method.Name}({string.Join(", ", method.GetParameters().Select(p => SimpleName(p.ParameterType)))})";
+                        var types = typesOf.TryGetValue(key, out var known)
+                            ? known
+                            : typesOf[key] = new SortedSet<string>(StringComparer.Ordinal);
+                        foreach (var type in method.GetParameters().Select(p => p.ParameterType).Append(method.ReturnType)
+                            .SelectMany(Involved).Where(DomainType))
+                        {
+                            types.Add(SimpleName(type));
+                        }
+                    }
+
+                    var groups = ConceptGroups(typesOf);
                     if (groups.Count > 1)
                     {
-                        violations.Add($"{port} has {groups.Count} method groups no use case calls together: {string.Join("; ", groups)}");
+                        violations.Add($"{PortName(port)} has {groups.Count} method groups that share no domain type: {string.Join("; ", groups)}");
                     }
                 }
 
                 DcaRule.Fail(
-                    "Output ports whose methods split into groups of disjoint callers are two ports",
+                    "An output port that serves unrelated concepts is two ports",
                     violations,
-                    "split the port along the groups, one port per group, each named for its purpose");
+                    "split the port along the groups, one port per concept, each named for it");
             })
         .Experimental()
         .Selecting(
-            "Every interface in the loaded assemblies assignable to the output-port role - repositories, stores, event"
-                + " publishers and every other output port alike - with the calls made on it from the IL of non-nested,"
-                + " non-interface types assignable to the use-case role, their async state machines and closures"
-                + " included. A call is counted on the output port the use case holds in a field when exactly one held"
-                + " port declares or inherits the called method, else on the interface that declares it. Calls from"
-                + " adapters, from tests and from helpers are not selected.")
+            "Every interface in the loaded assemblies assignable to the output-port role - repositories, stores,"
+                + " gateways, event publishers and every other output port alike - with its methods, the methods of the"
+                + " interfaces it extends included with their type arguments; property getters count as methods by their"
+                + " return type. The vocabulary's own interfaces are not selected. The domain types of a method are the"
+                + " types its parameters and its return type name, unwrapped from generic containers such as Task,"
+                + " IEnumerable or a result type, arrays and nullables, that sit in the domain layer or carry an"
+                + " aggregate-root, owned, entity, value, id, domain-event or specification role; primitives, strings, BCL"
+                + " and framework types and the vocabulary's own types are none.")
         .Checking(
-            "The methods of each port, linked when one use case calls both, form at most one connected group. A port"
-                + " with one calling use case passes; a method no use case calls is in no group; a port only adapters or"
-                + " tests call selects nothing. Whether the one group is one purpose, and whether the port mirrors one"
-                + " implementation, is not checked - that is for the review.");
+            "The methods of each port, linked when their signatures share a domain type, form at most one connected"
+                + " group. A port with one method passes; a method whose signature names no domain type is in no group, it"
+                + " neither links nor splits; overloads naming the same type are linked. Whether the one group is one"
+                + " purpose, and whether the port mirrors one implementation, is not checked - that is for the review.");
 
-    /// <summary>The types of the instance fields a type and its base classes declare - the ports it holds.</summary>
-    private static IEnumerable<Type> HeldTypes(Type type)
+    /// <summary>The namespaces of the vocabulary's marker types: its own generic types are no domain types.</summary>
+    private static HashSet<string> VocabularyNamespaces(DcaMarkers markers)
     {
-        for (var t = type; t is not null && t != typeof(object); t = t.BaseType)
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var role in markers.Roles())
         {
-            foreach (var field in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            foreach (var type in markers.Marker(role.Key).ValuesOf(DcaMarker.Kind.Type))
             {
-                yield return field.FieldType;
+                var dot = type.LastIndexOf('.');
+                if (dot > 0)
+                {
+                    namespaces.Add(type[..dot]);
+                }
+            }
+        }
+
+        return namespaces;
+    }
+
+    /// <summary>The types a signature type names - itself, its type arguments, array and by-ref elements.</summary>
+    private static IEnumerable<Type> Involved(Type type)
+    {
+        if (type.HasElementType)
+        {
+            foreach (var t in Involved(type.GetElementType()!))
+            {
+                yield return t;
+            }
+
+            yield break;
+        }
+
+        yield return type;
+        if (type.IsGenericType)
+        {
+            foreach (var t in type.GetGenericArguments().SelectMany(Involved))
+            {
+                yield return t;
             }
         }
     }
 
-    private static string SimpleName(Type type) => type.Name.Split('`')[0];
+    private static string SimpleName(Type type) => type.Name.Split('`')[0].TrimEnd('&');
 
     private static string PortName(Type port) => $"{port.Namespace}.{SimpleName(port)}";
 
     /// <summary>
-    /// The connected groups of the methods the callers use - two methods are linked when one caller calls both - each
-    /// worded with its methods and its callers, in a stable order.
+    /// The connected groups of the methods that name a domain type - two methods are linked when they name one type -
+    /// each worded with its methods and the types that hold it together, in a stable order. Methods naming no domain
+    /// type are in no group.
     /// </summary>
-    internal static List<string> CallerGroups(IReadOnlyDictionary<string, SortedSet<string>> callers)
+    internal static List<string> ConceptGroups(IReadOnlyDictionary<string, SortedSet<string>> typesOf)
     {
         var parent = new Dictionary<string, string>(StringComparer.Ordinal);
         string Find(string m) => parent[m] == m ? m : Find(parent[m]);
-        foreach (var methods in callers.Values)
+        var firstWith = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (method, types) in typesOf)
         {
-            foreach (var m in methods)
+            if (types.Count == 0)
             {
-                parent.TryAdd(m, m);
+                continue;
+            }
+
+            parent.TryAdd(method, method);
+            foreach (var type in types)
+            {
+                if (firstWith.TryGetValue(type, out var other))
+                {
+                    parent[Find(method)] = Find(other);
+                }
+                else
+                {
+                    firstWith[type] = method;
+                }
             }
         }
 
-        foreach (var methods in callers.Values)
-        {
-            var first = methods.First();
-            foreach (var m in methods)
-            {
-                parent[Find(m)] = Find(first);
-            }
-        }
-
-        var methodsOf = parent.Keys.GroupBy(Find).ToDictionary(g => g.Key, g => g.OrderBy(x => x, StringComparer.Ordinal).ToList());
-        var callersOf = callers.GroupBy(c => Find(c.Value.First())).ToDictionary(g => g.Key, g => g.Select(c => c.Key).OrderBy(x => x, StringComparer.Ordinal).ToList());
-        return methodsOf
-            .Select(g => $"{{{string.Join(", ", g.Value)}}} called by {string.Join(", ", callersOf[g.Key])}")
+        return parent.Keys.GroupBy(Find)
+            .Select(g =>
+                $"{{{string.Join(", ", g.OrderBy(x => x, StringComparer.Ordinal))}}} held by "
+                + string.Join(", ", g.SelectMany(m => typesOf[m]).Distinct().OrderBy(x => x, StringComparer.Ordinal)))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
     }
