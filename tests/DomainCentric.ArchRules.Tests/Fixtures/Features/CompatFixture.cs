@@ -33,11 +33,9 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Domain.Mo
 {
     public readonly record struct OrderId(Guid Value) : IId;
 
-    public sealed record OrderPlaced(OrderId OrderId) : IDomainEvent
+    public sealed record OrderPlaced(OrderId OrderId, DateTimeOffset OccurredOn) : IDomainEvent
     {
         public Guid EventId { get; } = Guid.NewGuid();
-
-        public DateTimeOffset OccurredOn { get; } = DateTimeOffset.UtcNow;
     }
 
     public sealed class Order : AggregateRootBase<Order, OrderId>
@@ -49,10 +47,10 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Domain.Mo
 
         public override OrderId Id { get; }
 
-        public static Order Place(OrderId id)
+        public static Order Place(OrderId id, TimeProvider clock)
         {
             var order = new Order(id);
-            order.RegisterEvent(new OrderPlaced(id));
+            order.RegisterEvent(new OrderPlaced(id, clock.GetUtcNow()));
             return order;
         }
     }
@@ -108,7 +106,7 @@ namespace DomainCentric.ArchRules.Tests.Fixtures.Features.Compat.Sales.Applicati
 
                 var id = new OrderId(command.OrderId);
                 var cleared = await _fraudCheck.ClearsAsync(id, cancellationToken);
-                var order = Order.Place(id);
+                var order = Order.Place(id, TimeProvider.System);
                 await _orders.SaveAsync(order, cancellationToken);
                 await _events.PublishAndClearEventsAsync(order, cancellationToken);
                 return new PlaceOrderResult(order.Id.Value, cleared);

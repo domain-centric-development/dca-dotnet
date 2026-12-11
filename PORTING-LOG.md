@@ -779,3 +779,28 @@ prompted by a judge finding that repeated across stories - a port declared in on
 another. The use case package is the operation root `DCA-USE-016` and `DCA-CYC-005` already use (the deepest package
 holding an operation); Java reads the dependencies from the byte code, .NET from ArchUnitNET's type dependencies.
 Fixtures: Java `fixtures/usecase/sharedport/{bad,good}`, .NET `Fixtures/UseCase/SharedPort/{Bad,Good}`.
+
+## 2026-12-11 — DCA-HEX-023, DCA-ONI-005, DCA-ONI-006: a port carries the model, the domain reaches nothing outside (WP-259)
+
+The .NET reading of the three experimental rules `dca-archunit` gained the same day; same ids, titles and rationales,
+all three single `IArchRule`s (`SelectionArchRule`) and freezable. HEX-023 reads every output-port interface through
+the signature traversal of DCA-HEX-022 (`InvolvedBySignature`: inherited methods with their type arguments, property
+getters, generic arguments, arrays and by-ref at any depth); reported are types assignable to `FileSystemInfo`,
+`Stream`, `TextReader`, `TextWriter` or `IOException` and any type in `System.Net.Sockets..`. .NET has no throws
+clause, so a declared failure is read only where it is wrapped in the return type; a path is a `string` and is not
+seen. Methods of `System..` interfaces (`IDisposable.Dispose`) are not read, as Java skips `java..` supertypes.
+ONI-005 selects `InDomain` (the shared kernel's domain included) and reads ArchUnitNET's dependencies plus the IL of
+the type and of its compiler-generated nested types (closures, state machines), which ArchUnitNET does not load:
+reported are `System.IO` types named `File*`/`Directory*`, `Path`, `DriveInfo`, `StreamReader`, `StreamWriter`,
+`RandomAccess`, I/O failures, `System.IO.Pipes|MemoryMappedFiles|IsolatedStorage|Enumeration..`, `System.Net..`,
+`Process`, `ProcessStartInfo`, `Stopwatch`, `Environment`, `Console`, and reads of `DateTime.Now|UtcNow|Today` and
+`DateTimeOffset.Now|UtcNow`; a `TimeProvider` handed in passes as Java's `Clock` does, `System.Uri` is outside
+`System.Net` and passes as `java.net.URI` does. `Stopwatch` is reported as a type, not per call: none of its members
+works without the system clock. ONI-006 reads the same IL for `ReadLine`/`ReadLineAsync` on a `TextReader` or a
+derived type (the compiler emits the call against `TextReader`), `Console.ReadLine`, `File.ReadLines|ReadAllLines`
+(and async forms) and `MemoryExtensions.EnumerateLines` - the twin of Java's `String.lines()`. `Split`'s separator is
+not read: the IL could show a literal `char`, but not a separator array or `Environment.NewLine` reliably, and the
+reading stays as narrow as Java's. The shared `Hexagonal.Good` fixture reads the system clock in an event, so ONI-005
+is excluded from its good-fixture run as in Java; the `Features.Compat` aggregate now takes a `TimeProvider`, because
+that fixture's whole-catalog test runs experimental rules. Fixtures `Medium/{Good,Bad}`, `Outside` and `LineSplit`
+(each `Good`/`Bad`).

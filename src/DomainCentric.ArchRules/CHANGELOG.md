@@ -4,6 +4,27 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+**`DCA-HEX-023` — an output port carries no type of the medium it reaches, experimental.** Same id, title and
+rationale as `dca-archunit`. Over every output-port interface, inherited methods with their type arguments and property
+getters included, no parameter or return type (generic arguments, arrays and by-ref at any depth, so
+`Task<IReadOnlyList<FileInfo>>` counts) names a type assignable to `FileSystemInfo`, `Stream`, `TextReader`,
+`TextWriter` or `IOException`, or a type in `System.Net.Sockets..`. .NET has no throws clause; a failure counts where it
+is wrapped in the return type. Freezable.
+
+**`DCA-ONI-005` — the domain reaches nothing outside the process, experimental.** The domain layer, the shared
+kernel's included, depends - in signatures, fields, attributes and method bodies, lambdas and async methods included -
+on no file, network, process, environment or console type of the platform (`System.IO` `File*`/`Directory*`, `Path`,
+`StreamReader`/`StreamWriter`, I/O failures, `System.Net..`, `Process`, `Stopwatch`, `Environment`, `Console`) and
+reads neither `DateTime.Now|UtcNow|Today` nor `DateTimeOffset.Now|UtcNow`; a `TimeProvider` handed in, `System.Uri`
+and in-memory readers and streams pass. Freezable.
+
+**`DCA-ONI-006` — the domain does not split text into lines, experimental, heuristic.** No `ReadLine`/`ReadLineAsync`
+on a `TextReader` (derived types included), `Console.ReadLine`, `File.ReadLines|ReadAllLines` or
+`MemoryExtensions.EnumerateLines` in the domain layer. `Split` is not read: its separator is not reliably in the IL.
+Freezable.
+
 ## [0.15.0] - 2026-12-04
 
 ### Added

@@ -135,6 +135,30 @@
       "freezable": true
     },
     {
+      "set": "onion",
+      "id": "DCA-ONI-005",
+      "title": "The domain reaches nothing outside the process",
+      "rationale": "DCA-ONI-002 keeps frameworks out of the domain but lets the platform library in, and the platform library is where files, paths, sockets, processes, the environment and the system clock are. A domain that reads a file, asks the environment or the clock depends on the machine it runs on: it is neither deterministic nor testable without that machine. Time and the outside reach the domain through a port or as a value",
+      "selects": "Types the layout places in the domain layer of every module root, the shared kernel's domain included.",
+      "checks": "No dependency - in a signature, a field, an attribute or a method body, lambdas and async methods included - on a type of the platform's file system, network, processes, environment or console: a System.IO type named File* or Directory*, System.IO.Path, DriveInfo, StreamReader, StreamWriter and RandomAccess, a type assignable to System.IO.IOException, any type in System.IO.Pipes.., System.IO.MemoryMappedFiles.., System.IO.IsolatedStorage.., System.IO.Enumeration.. or System.Net.., System.Diagnostics.Process, ProcessStartInfo and Stopwatch, System.Environment and System.Console, nested types and generic arguments included. System.Uri is a value and passes. And no read of DateTime.Now, DateTime.UtcNow, DateTime.Today, DateTimeOffset.Now or DateTimeOffset.UtcNow - a TimeProvider handed in passes. A Stream, TextReader or TextWriter handed in, in-memory streams and readers over a string (MemoryStream, StringReader, StringWriter) and a date or an instant held as a value pass. The application and adapter layers are not selected. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": true
+    },
+    {
+      "set": "onion",
+      "id": "DCA-ONI-006",
+      "title": "The domain does not split text into lines (heuristic)",
+      "rationale": "Splitting text into lines is reading a document - the grammar of a file format, the work of the adapter that reads the medium and hands the domain its model. A domain that splits lines holds the document's text instead of the model, and every change of the format reaches it. A value object that parses its own short notation splits nothing into lines and passes",
+      "selects": "Types the layout places in the domain layer of every module root, the shared kernel's domain included.",
+      "checks": "A heuristic over the calls, lambdas and async methods included. No call of ReadLine or ReadLineAsync on a System.IO.TextReader or a type derived from it (StringReader and StreamReader included), of System.Console.ReadLine, of System.IO.File.ReadLines, ReadAllLines or their async forms, or of MemoryExtensions.EnumerateLines. String.Split and Regex.Split are not reported whatever they split on: the IL carries the call but not, reliably, the separator it is handed, so this reading is narrower than one over the source - a split on a line break, a tab or Environment.NewLine passes here and is for the review. Reading a file line by line is also reported by DCA-ONI-005. The application and adapter layers are not selected. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": true
+    },
+    {
       "set": "hexagonal",
       "id": "DCA-HEX-001",
       "title": "Classes from the domain should not access port adapters",
@@ -385,6 +409,18 @@
       "status": "enforced",
       "maturity": "experimental",
       "freezable": false
+    },
+    {
+      "set": "hexagonal",
+      "id": "DCA-HEX-023",
+      "title": "An output port carries no type of the medium it reaches",
+      "rationale": "A port is the domain's contract with the outside; it speaks the model - the aggregate, its values, a read model. A port that hands over the medium - a file, a path, a stream, a socket, the failure of reading one - leaves the translation from the medium into the model to its caller, and the caller is the application and in the end the domain: the adapter only moves bytes, the format's grammar moves inward. The adapter behind the port reads the medium and returns the model",
+      "selects": "Every interface in the loaded assemblies assignable to the output-port role - repositories, stores, gateways, event publishers and every other output port alike - with its methods, the methods of the interfaces it extends included with their type arguments; property getters count as methods by their return type. The methods of platform interfaces (System..) and the vocabulary's own interfaces are not selected. Of each method its parameter types and its return type are read, unwrapped from generic arguments, arrays and by-ref at any depth, so Task<Stream>, IEnumerable<FileInfo> and TextReader[] count. .NET has no throws clause: a failure the method throws is not in its signature and is not read.",
+      "checks": "None of those types is a type of the platform's file, stream or socket API, nor the platform's I/O failure: a type assignable to System.IO.FileSystemInfo (FileInfo, DirectoryInfo), System.IO.Stream, System.IO.TextReader or System.IO.TextWriter, any type in System.Net.Sockets.., and a type assignable to System.IO.IOException wrapped in the return type. A path is a string in .NET and is not seen. A port extending IDisposable or IAsyncDisposable is not reported for its inherited Dispose. The implementations of the ports are not selected; an adapter reads and writes the medium freely. Each method that names such a type is reported with the types it names. An empty selection passes.",
+      "implementation": "dotnet",
+      "status": "enforced",
+      "maturity": "experimental",
+      "freezable": true
     },
     {
       "set": "tactical",

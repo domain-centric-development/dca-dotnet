@@ -19,10 +19,11 @@ public sealed class HexagonalRulesTests
         ["DCA-HEX-019"] = "negative fixture in PortPlace - AnOutputPortImplementedOutsideTheOutgoingAdaptersIsReported",
         ["DCA-HEX-020"] = "informational diagnostic, never fails - a role read in the adapter's code is observed in Authorization.Bad",
         ["DCA-HEX-022"] = "negative fixture in GodPort - AnOutputPortServingUnrelatedConceptsIsReported",
+        ["DCA-HEX-023"] = "negative fixture in Medium - AnOutputPortCarryingTheMediumIsReported",
 
     };
 
-    private static readonly string[] ExpectedIds = { "DCA-HEX-001", "DCA-HEX-002", "DCA-HEX-003", "DCA-HEX-004", "DCA-HEX-005", "DCA-HEX-006", "DCA-HEX-007", "DCA-HEX-008", "DCA-HEX-009", "DCA-HEX-010", "DCA-HEX-011", "DCA-HEX-012", "DCA-HEX-013", "DCA-HEX-014", "DCA-HEX-016", "DCA-HEX-017", "DCA-HEX-018", "DCA-HEX-019", "DCA-HEX-020", "DCA-HEX-021", "DCA-HEX-022" };
+    private static readonly string[] ExpectedIds = { "DCA-HEX-001", "DCA-HEX-002", "DCA-HEX-003", "DCA-HEX-004", "DCA-HEX-005", "DCA-HEX-006", "DCA-HEX-007", "DCA-HEX-008", "DCA-HEX-009", "DCA-HEX-010", "DCA-HEX-011", "DCA-HEX-012", "DCA-HEX-013", "DCA-HEX-014", "DCA-HEX-016", "DCA-HEX-017", "DCA-HEX-018", "DCA-HEX-019", "DCA-HEX-020", "DCA-HEX-021", "DCA-HEX-022", "DCA-HEX-023" };
 
     private static DcaArchitecture Arch(string ns) =>
         DcaArchitecture.Load(DcaLayout.ForRootNamespace(ns), typeof(HexagonalRulesTests).Assembly);
@@ -162,6 +163,40 @@ public sealed class HexagonalRulesTests
     [Fact]
     public void OneConceptAnUntypedMemberOverloadsAndAOneMethodPortPass() =>
         CheckGodPort("DomainCentric.ArchRules.Tests.Fixtures.GodPort.Good");
+
+    private static void CheckMedium(string ns)
+    {
+        var layout = DcaLayout.ForRootNamespace(ns);
+        new HexagonalRules(layout).Rules.Single(r => r.Id == "DCA-HEX-023")
+            .Check(DcaArchitecture.Load(layout, typeof(HexagonalRulesTests).Assembly));
+    }
+
+    /// <summary>
+    /// DCA-HEX-023: a file list in a task, a directory, a stream parameter, an I/O failure wrapped in the return type, a
+    /// reader bound through an inherited generic method, a writer array and a socket are reported; a method of the same
+    /// port naming none is not.
+    /// </summary>
+    [Fact]
+    public void AnOutputPortCarryingTheMediumIsReported()
+    {
+        var message = Assert.Throws<DcaRuleViolationException>(
+            () => CheckMedium("DomainCentric.ArchRules.Tests.Fixtures.Medium.Bad")).Message;
+
+        Assert.Contains("ILoanFiles.LoanFilesAsync() carries System.IO.FileInfo", message, System.StringComparison.Ordinal);
+        Assert.Contains("ILoanFiles.Archive(LoanId) carries System.IO.DirectoryInfo", message, System.StringComparison.Ordinal);
+        Assert.Contains("ILoanFiles.WriteAsync(LoanId, Stream) carries System.IO.Stream", message, System.StringComparison.Ordinal);
+        Assert.Contains("ILoanFiles.LastFailureAsync() carries System.IO.IOException", message, System.StringComparison.Ordinal);
+        Assert.Contains("IMemberText.Open() carries System.IO.StreamReader", message, System.StringComparison.Ordinal);
+        Assert.Contains("IMemberText.Flush(TextWriter[]) carries System.IO.TextWriter", message, System.StringComparison.Ordinal);
+        Assert.Contains("IMemberText.Connection() carries System.Net.Sockets.Socket", message, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("Count()", message, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("ISource.Open", message, System.StringComparison.Ordinal);
+    }
+
+    /// <summary>A repository speaking the model with an adapter that reads files, and a port inheriting the platform's Dispose, pass.</summary>
+    [Fact]
+    public void AnOutputPortSpeakingTheModelPasses() =>
+        CheckMedium("DomainCentric.ArchRules.Tests.Fixtures.Medium.Good");
 
     private static void CheckPortPlace(string ns)
     {
