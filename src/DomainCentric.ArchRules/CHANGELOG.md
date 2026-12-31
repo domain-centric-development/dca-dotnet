@@ -4,6 +4,8 @@ All notable changes to these packages. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
 ### Added
 
 **`DCA-HEX-023` — an output port carries no type of the medium it reaches, experimental.** Same id, title and
